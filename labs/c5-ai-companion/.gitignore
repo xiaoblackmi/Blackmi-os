@@ -1,0 +1,8 @@
+/build/
+/sdkconfig
+/sdkconfig.old
+/managed_components/
+/.local/
+__pycache__/
+offer*.json
+answer*.json

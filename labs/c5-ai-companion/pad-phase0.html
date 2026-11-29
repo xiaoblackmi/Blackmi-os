@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Blackmi C5 · Phase 0</title>
+<style>
+:root {font: 15px/1.45 system-ui,sans-serif; color:#18273a; background:#eef2f6}
+* {box-sizing:border-box}
+body {margin:0; padding:12px 14px 38px}
+main {max-width:940px;margin:auto}
+header {display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+h1 {font-size:20px;margin:0}
+h2 {font-size:15px;margin:0 0 7px}
+section {background:#fff;border:1px solid #d9e1eb;border-radius:8px;padding:10px;min-width:0}
+.grid {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.controls {display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}
+textarea,input,button {font:inherit;color:inherit}
+textarea,input {display:block;width:100%;min-width:0;background:#f7f8fa;border:1px solid #ccd6e1;border-radius:5px;padding:5px 7px}
+textarea {height:48px;resize:vertical;font:12px/1.4 monospace}
+button,label.file {min-height:36px;font-weight:600;border:1px solid #bccad8;border-radius:5px;background:#fff;padding:5px 8px;cursor:pointer}
+.primary {background:#2257a4;color:#fff;border-color:#2257a4}
+button:disabled {opacity:.46;cursor:default}
+label.file {display:inline-flex;align-items:center}
+[hidden] {display:none!important}
+small,#status {color:#43566b;overflow-wrap:anywhere}
+#summary {margin:8px 0 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#events {margin:4px 0 0;max-height:74px;overflow:auto;font:12px/1.35 monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+@media (max-width:620px){.grid{grid-template-columns:1fr}}
+</style>
+<main>
+<header><h1>Blackmi C5 · Phase 0</h1><span id="status" role="status">未连接</span></header>
+<div class="grid">
+<section aria-labelledby="pair-title">
+<h2 id="pair-title">手动配对 · 本地 ICE</h2>
+<div class="controls"><button id="start" class="primary">生成邀请</button><button id="save" disabled>保存邀请</button><button id="close" disabled>断开</button></div>
+<textarea id="offer" readonly aria-label="邀请 JSON" placeholder="复制此邀请到电脑上的 offer.json"></textarea>
+<div class="controls"><label class="file" for="file">读取应答文件</label><input id="file" type="file" accept=".json,application/json,text/plain" hidden><button id="apply" disabled>应用应答</button></div>
+<textarea id="answer" spellcheck="false" autocomplete="off" aria-label="应答 JSON" placeholder="或在这里粘贴 answer.json"></textarea>
+</section>
+<section aria-labelledby="echo-title">
+<h2 id="echo-title">双向文本与完整性</h2>
+<input id="text" value="Blackmi · 你好 C5 🌿" maxlength="750" aria-label="测试文本">
+<div class="controls"><button id="send" class="primary" disabled>回显一次</button><button id="burst" disabled>20 条完整性测试</button></div>
+<small>数据留在测试网。每 5 秒接收 C5 信标并确认。连接指标可直接记录。</small>
+<p id="summary">回显 0/0 · 失败 0 · 信标 0</p>
+<pre id="events" aria-label="诊断事件"></pre>
+</section>
+</div>
+</main>
+<script>
+(function(){
+  'use strict';
+  var by = function(id){return document.getElementById(id);};
+  var pc, channel, gatherTimer, linkTimer, pending, burstLeft=0, seq=0, sent=0, ok=0, errors=0, beacons=0, lastBeacon=0;
+  var results=[], events=[], encoded=new TextEncoder();
+  var offerLimit=8192, wireLimit=768, label='blackmi-c5-phase0';
+  function note(value){
+    events.push(value);
+    if(events.length>20)events.shift();
+    by('events').textContent=events.join('\n');
+    by('events').scrollTop=by('events').scrollHeight;
+  }
+  function stats(){
+    var times=results.slice().sort(function(a,b){return a-b;});
+    var latency=times.length?' · RTT p50/p95 '+times[Math.floor((times.length-1)*.50)].toFixed(1)+'/'+times[Math.floor((times.length-1)*.95)].toFixed(1)+' ms':'';
+    by('summary').textContent='回显 '+ok+'/'+sent+' · 失败 '+errors+' · 信标 '+beacons+latency;
+  }
+  function controls(){
+    var ready=channel&&channel.readyState==='open'&&!pending&&!burstLeft;
+    by('send').disabled=by('burst').disabled=!ready;
+    by('start').disabled=Boolean(pc);
+    by('save').disabled=!by('offer').value;
+    by('close').disabled=!pc;
+    by('apply').disabled=!pc||pc.signalingState!=='have-local-offer'||!by('offer').value;
+  }
+  function reset(message){
+    var old=pc, dc=channel;
+    pc=channel=null;
+    clearTimeout(gatherTimer);clearTimeout(linkTimer);
+    if(pending){clearTimeout(pending.timer);pending=null;errors++;stats();}
+    burstLeft=0;lastBeacon=0;
+    if(dc)dc.close();
+    if(old)old.close();
+    by('offer').value=by('answer').value=by('file').value='';
+    by('status').textContent=message;
+    controls();
+  }
+  function candidates(sdp){
+    var all=sdp.match(/^a=candidate:.*$/mg)||[];
+    var mdns=all.filter(function(s){return /\.local(?=\s)/i.test(s);}).length;
+    return all.length+' 候选，'+mdns+' 个 mDNS';
+  }
+  function armIdle(owner){
+    clearTimeout(linkTimer);
+    linkTimer=setTimeout(function(){if(pc===owner)reset('C5 信标超时');},21000);
+  }
+  async function start(){
+    if(pc)return;
+    if(!window.RTCPeerConnection){note('当前宿主无 RTCPeerConnection');return;}
+    seq=sent=ok=errors=beacons=lastBeacon=0;results=[];events=[];stats();by('events').textContent='';
+    var owner;
+    try{
+      owner=new RTCPeerConnection({iceServers:[]});
+      pc=owner;
+      channel=owner.createDataChannel(label,{ordered:true});
+      channel.onopen=function(){
+        if(pc!==owner)return;
+        clearTimeout(linkTimer);
+        by('offer').value=by('answer').value=by('file').value='';
+        by('status').textContent='通道已打开';
+        note('可靠有序文本通道打开');
+        armIdle(owner);controls();
+      };
+      channel.onclose=function(){if(pc===owner)reset('通道已关闭');};
+      channel.onerror=function(){if(pc===owner)note('通道报告错误');};
+      channel.onmessage=function(e){if(pc===owner)receive(e.data,owner);};
+      owner.oniceconnectionstatechange=function(){
+        if(pc!==owner)return;
+        var state=owner.iceConnectionState;
+        note('ICE '+state);
+        if(state==='failed'||state==='closed')reset('ICE '+state);
+      };
+      owner.onicegatheringstatechange=function(){offerReady(owner);};
+      controls();by('status').textContent='收集本机候选';
+      gatherTimer=setTimeout(function(){if(pc===owner)reset('收集 ICE 超时');},15000);
+      var desc=await owner.createOffer();
+      if(pc!==owner)return;
+      await owner.setLocalDescription(desc);
+      offerReady(owner);
+    }catch(e){if(!owner||pc===owner)reset('创建邀请失败 · '+e.name);}
+  }
+  function offerReady(owner){
+    if(pc!==owner||owner.iceGatheringState!=='complete'||!owner.localDescription||by('offer').value)return;
+    var sdp=owner.localDescription.sdp;
+    if(!/^a=candidate:/m.test(sdp)||encoded.encode(sdp).length>offerLimit){reset('邀请缺少候选或超过长度限制');return;}
+    clearTimeout(gatherTimer);
+    by('offer').value=JSON.stringify({type:'offer',sdp:sdp});
+    by('status').textContent='等待 C5 应答';
+    note('邀请就绪 · '+candidates(sdp));
+    controls();
+  }
+  async function apply(){
+    var owner=pc,raw=by('answer').value;
+    if(!owner||doneAnswer(owner))return;
+    try{
+      if(raw.length>offerLimit*4)throw Error();
+      var answer=JSON.parse(raw);
+      if(!answer||answer.type!=='answer'||typeof answer.sdp!=='string'||
+          encoded.encode(answer.sdp).length>offerLimit||
+          !/^m=application /m.test(answer.sdp)||!/^a=candidate:/m.test(answer.sdp)||
+          !/^a=fingerprint:sha-256 /mi.test(answer.sdp))throw Error();
+    }catch(e){note('应答文件无效。请重新导入当前邀请对应的文件。');return;}
+    by('apply').disabled=true;
+    try{
+      await owner.setRemoteDescription(answer);
+      if(pc!==owner)return;
+      by('answer').value=by('file').value='';
+      note('应答已应用 · '+candidates(answer.sdp));
+      if(channel.readyState!=='open'){
+        by('status').textContent='等待 ICE / DTLS / SCTP';
+        linkTimer=setTimeout(function(){if(pc===owner)reset('连接超时');},25000);
+      }
+      controls();
+    }catch(e){if(pc===owner)reset('应用应答失败 · '+e.name);}
+  }
+  function doneAnswer(owner){return owner.signalingState!=='have-local-offer';}
+  function id(n){return ('00000000'+n.toString(16)).slice(-8);}
+  function send(text){
+    if(!channel||channel.readyState!=='open'||pending)return;
+    var frame='E:'+id(++seq)+':'+text;
+    if(encoded.encode(frame).length>wireLimit){burstLeft=0;note('文本超过 '+(wireLimit-11)+' UTF-8 字节');controls();return;}
+    if(channel.bufferedAmount>4096){burstLeft=0;note('发送队列过长');controls();return;}
+    var current={frame:frame,start:performance.now()};
+    try{channel.send(frame);}catch(e){burstLeft=0;errors++;stats();controls();return;}
+    sent++;
+    pending=current;
+    current.timer=setTimeout(function(){
+      if(pending===current){
+        pending=null;burstLeft=0;errors++;note('回显超时');stats();controls();
+      }
+    },4000);
+    stats();controls();
+  }
+  function receive(data,owner){
+    if(typeof data!=='string'||encoded.encode(data).length>wireLimit){errors++;stats();return;}
+    if(/^B:[0-9a-f]{8}:/.test(data)){
+      var number=parseInt(data.slice(2,10),16);
+      if(lastBeacon&&number!==lastBeacon+1){note('信标序号不连续');errors++;}
+      lastBeacon=number;
+      try{channel.send('A'+data.slice(1,11));beacons++;armIdle(owner);}catch(e){errors++;}
+      stats();return;
+    }
+    if(!pending||data!==pending.frame){errors++;note('回显内容或序号不符');stats();return;}
+    clearTimeout(pending.timer);
+    results.push(performance.now()-pending.start);
+    if(results.length>100)results.shift();
+    pending=null;ok++;stats();
+    if(burstLeft){
+      burstLeft--;
+      if(burstLeft)send(burstText());
+      else note('20 条回显完整性通过');
+    }
+    controls();
+  }
+  function burstText(){return 'Phase0/20/'+(21-burstLeft)+' · 完整性 🌿 · '+'0123456789'.repeat(burstLeft===1?72:5);}
+  by('start').onclick=start;
+  by('apply').onclick=apply;
+  by('close').onclick=function(){reset('已手动断开');};
+  by('send').onclick=function(){send(by('text').value);};
+  by('burst').onclick=function(){if(!pending&&!burstLeft){burstLeft=20;send(burstText());}};
+  by('save').onclick=function(){
+    if(!by('offer').value)return;
+    var url=URL.createObjectURL(new Blob([by('offer').value],{type:'application/json'}));
+    var a=document.createElement('a');a.href=url;a.download='offer.json';a.click();
+    setTimeout(function(){URL.revokeObjectURL(url);},1000);
+  };
+  by('file').onchange=function(){
+    var file=by('file').files[0],owner=pc;
+    if(!file||!owner)return;
+    if(file.size>offerLimit*4){note('应答文件过大');by('file').value='';return;}
+    var reader=new FileReader();
+    reader.onerror=function(){if(pc===owner)note('应答文件读取失败');};
+    reader.onload=function(){if(pc===owner)by('answer').value=reader.result;};
+    reader.readAsText(file);
+  };
+  window.addEventListener('pagehide',function(){reset('页面退出');});
+  controls();
+}());
+</script>
+</html>

@@ -1,0 +1,29 @@
+dependencies:
+  espressif/esp_libsrtp:
+    component_hash: 131560184c73ec09f77d8904a2db709307803f0f9f111898921b6966776eac15
+    dependencies: []
+    source:
+      registry_url: https://components.espressif.com
+      type: service
+    version: 1.0.0
+  espressif/esp_peer:
+    component_hash: dadf5a9055e169271596608adb799936accc4d3a51350e4701d60489c447fbea
+    dependencies:
+    - name: espressif/esp_libsrtp
+      registry_url: https://components.espressif.com
+      require: private
+      version: ^1.0.0
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.5.8
+  idf:
+    source:
+      type: idf
+    version: 5.5.6
+direct_dependencies:
+- espressif/esp_peer
+- idf
+manifest_hash: 05d82eced3b7016c4cd0d1c89486c9ff4d3079a644d223a662d95a70cc252929
+target: esp32c5
+version: 2.0.0
