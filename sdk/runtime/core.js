@@ -83,6 +83,7 @@
           turn++;selected.last=turn;steps++;
           try{
             result=selected.step(deadline);
+            if(result&&typeof result.then==='function')Promise.resolve(result).catch(function(){});
             if(result!==true&&result!==false)throw new Error('Task must synchronously return boolean');
             if(result&&entries.get(selected.key)===selected)entries.delete(selected.key);
           }catch(e){
