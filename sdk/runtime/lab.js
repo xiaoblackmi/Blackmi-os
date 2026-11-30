@@ -10,8 +10,9 @@
       '<label>切片 <select id="budget"><option value="0">关闭</option><option value="2" selected>2 ms</option><option value="3">3 ms</option><option value="4">4 ms</option></select></label></div>'+
       '<div class="row controls"><button id="start" class="primary">开始</button><button id="pause">暂停</button>'+
       '<button id="resume">恢复</button><button id="stop">停止</button></div></section>'+
-      '<section><dl><dt>FPS / 逻辑 TPS</dt><dd id="rates">—</dd><dt>帧时间 P50 / P95 / 最大</dt><dd id="frame">—</dd>'+
-      '<dt>逻辑 / 绘制 CPU P95</dt><dd id="cpu">—</dd><dt>队列 当前 / 峰值 / 超预算</dt><dd id="queue">—</dd>'+
+      '<section><dl><dt>滚动 FPS / 全程逻辑 TPS</dt><dd id="rates">—</dd><dt>帧时滚动 P50 / P95</dt><dd id="frame">—</dd>'+
+      '<dt>全程帧时最大 / 样本 / 慢帧</dt><dd id="frame-run">—</dd>'+
+      '<dt>逻辑 / 绘制 CPU 滚动 P95</dt><dd id="cpu">—</dd><dt>队列 当前 / 峰值 / 累计超预算</dt><dd id="queue">—</dd>'+
       '<dt>追帧 丢弃 / 峰值</dt><dd id="backlog">—</dd><dt>长任务 浏览器 / 切片任务</dt><dd id="long">—</dd></dl>'+
       '<div class="row"><button id="report">生成报告</button></div><small>CPU 数值记录 JS 执行时间。合成负载数据仅用于比较实验档位。</small></section></div>'+
       '<section id="report-box" hidden><div><textarea id="json" aria-label="JSON 诊断报告" readonly></textarea><div class="row">'+
@@ -20,15 +21,20 @@
     const q=id=>root.querySelector('#'+id),status=document.getElementById('status'),scene=q('scene'),g=scene.getContext('2d');
     const clock=()=>performance.now();
     let fixed,queue,prof,observer,offFrame,positions,previous,speed;
-    let mode='idle',run,lastReport=null,url=null,lastFrame=null,lastPanel=0,origin=0;
+    let mode='idle',run,lastReport=null,url=null,lastFrame=null,lastPanel=0,origin=0,tails;
     let rendered=0,elapsed=0,queuedLong=0,browserLong=null,browserMax=null,hash=0,job=0,w=0,h=0;
+    const lastWork={startedAtMs:0,logicMs:0,renderMs:0,sliceMs:0,maxStepMs:0};
     function fmt(n){return n===null||!Number.isFinite(n)?'—':n.toFixed(1);}
+    function retainTail(list,event){
+      list.push(event);list.sort((a,b)=>b.durationMs-a.durationMs);
+      if(list.length>8)list.pop();
+    }
     function snapshot(){
       if(!run)return lastReport;
-      return {type:'blackmi-runtime-p0a',scope:'synthetic',objects:run.objects,tps:run.tps,budgetMs:run.budget,
+      return {type:'blackmi-runtime-p0a',schema:2,scope:'synthetic',objects:run.objects,tps:run.tps,budgetMs:run.budget,
         viewport:[innerWidth,innerHeight],canvas:[scene.width,scene.height],dpr:devicePixelRatio,
-        durationMs:Math.round(elapsed),rendered:rendered,profiler:prof.stats(),metrics:prof.summary(),fixed:fixed.stats(),
-        queue:queue.stats(),longTasks:{browser:browserLong,browserMaxMs:browserMax,cooperative:queuedLong},workChecksum:hash};
+        durationMs:Math.round(elapsed),rendered:rendered,profiler:prof.stats(),metrics:prof.summary(),runMetrics:prof.runSummary(),fixed:fixed.stats(),
+        queue:queue.stats(),longTasks:{browser:browserLong,browserMaxMs:browserMax,cooperative:queuedLong},tails:tails,workChecksum:hash};
     }
     function paintPanel(){
       const s=snapshot();
@@ -39,9 +45,10 @@
       if(!s)return;
       const m=s.metrics,ms=' ms';
       q('rates').textContent=fmt(s.profiler.fps)+' / '+fmt(s.fixed.ticks*1000/(s.durationMs||Infinity));
-      q('frame').textContent=[m.frame.p50,m.frame.p95,m.frame.max].map(fmt).join(' / ')+ms;
+      q('frame').textContent=[m.frame.p50,m.frame.p95].map(fmt).join(' / ')+ms;
+      q('frame-run').textContent=fmt(s.runMetrics.frame.max)+ms+' / '+s.runMetrics.frame.count+' / '+s.profiler.slowFrames;
       q('cpu').textContent=fmt(m.step.p95)+' / '+fmt(m.render.p95)+ms;
-      q('queue').textContent=[s.queue.pending,s.queue.peakPending,s.queue.overruns].join(' / ');
+      q('queue').textContent=[s.queue.pending,s.queue.peakPending,s.profiler.overruns].join(' / ');
       q('backlog').textContent=fmt(s.fixed.droppedMs)+' / '+fmt(s.fixed.peakBacklogMs)+ms;
       q('long').textContent=(s.longTasks.browser===null?'不可用':s.longTasks.browser)+' / '+s.longTasks.cooperative;
     }
@@ -56,7 +63,6 @@
       for(let i=0;i<positions.length;i++){previous[i]=positions[i];positions[i]+=speed[i]*dt;}
     }
     function draw(alpha){
-      const started=clock();
       g.clearRect(0,0,w,h);
       for(let color=0;color<4;color++){
         g.fillStyle=colors[color];
@@ -66,8 +72,6 @@
             (previous[y]+(positions[y]-previous[y])*alpha)%1*(h-3),3,3);
         }
       }
-      rendered++;
-      prof.sample('render',clock()-started);
     }
     function makeJob(){
       let blocks=72, value=job+9;
@@ -79,24 +83,36 @@
       };
     }
     function frame(now){
-      const dt=lastFrame===null?0:Math.max(0,now-lastFrame);
+      const started=clock(),dt=lastFrame===null?0:Math.max(0,now-lastFrame);
+      if(dt>=50)retainTail(tails.frame,{startMs:lastFrame,durationMs:dt,previousWork:Object.assign({},lastWork)});
       lastFrame=now;elapsed+=dt;
       if(dt>0)prof.sample('frame',dt);
-      const started=clock();
       const f=fixed.advance(now,dt);
-      prof.sample('step',clock()-started);
+      const beforeDraw=clock();
+      lastWork.startedAtMs=started;lastWork.logicMs=beforeDraw-started;
       draw(f.alpha);
+      lastWork.renderMs=clock()-beforeDraw;rendered++;
+      prof.sample('step',lastWork.logicMs);
+      prof.sample('render',lastWork.renderMs);
       if(run.budget){
         if(queue.pending()<12)queue.enqueue('work-'+job,job++%5-2,makeJob(),queue.generation());
+        const beforeSlice=clock();
         const work=queue.runSlice(run.budget);
-        prof.sample('queue',work.elapsedMs);prof.sample('task',work.maxTaskMs);
+        lastWork.sliceMs=work.elapsedMs;lastWork.maxStepMs=work.maxTaskMs;
+        if(work.longTasks)retainTail(tails.task,{startMs:beforeSlice,durationMs:work.maxTaskMs,sliceMs:work.elapsedMs});
+        prof.sample('queue',work.elapsedMs);
+        if(work.steps)prof.sample('task',work.maxTaskMs);
         prof.sample('pending',work.pending);queuedLong+=work.longTasks;
+        prof.recordOverruns(work.overruns);
       }
       if(now-lastPanel>=500){lastPanel=now;panel.invalidate();}
     }
     function recordLong(entries){
       entries.forEach(e=>{
-        if(e.startTime>=origin){browserLong++;browserMax=Math.max(browserMax,e.duration);}
+        if(e.startTime>=origin){
+          browserLong++;browserMax=Math.max(browserMax,e.duration);
+          retainTail(tails.browser,{startMs:e.startTime,durationMs:e.duration});
+        }
       });
     }
     function startObserver(){
@@ -134,6 +150,7 @@
       prof=R.createProfiler({enabled:true,capacity:300});
       rendered=elapsed=lastPanel=queuedLong=hash=job=0;
       browserLong=browserMax=null;
+      tails={frame:[],task:[],browser:[]};lastWork.sliceMs=lastWork.maxStepMs=0;
       mode='running';fit();paintPanel();attach();
     }
     function stop(){
@@ -152,20 +169,20 @@
     function exportReport(){
       const s=snapshot();if(!s)return;
       q('json').value=JSON.stringify(s,null,2);
-      const m=s.metrics;
+      const m=s.metrics,f=s.runMetrics.frame;
       function compact(n,scale){return n===null?-1:Math.min(999999,Math.round(n*scale));}
       const data=[s.objects,s.tps,s.budgetMs,compact(s.durationMs,.001),compact(s.profiler.fps,10),
-        compact(m.frame.p50,10),compact(m.frame.p95,10),compact(m.frame.max,10),compact(m.step.p95,10),
-        compact(m.render.p95,10),s.queue.peakPending,compact(s.queue.overruns,1),compact(s.fixed.droppedMs,1),
+        compact(m.frame.p50,10),compact(m.frame.p95,10),compact(f.max,10),compact(f.count,1),compact(s.profiler.slowFrames,1),
+        compact(m.step.p95,10),compact(m.render.p95,10),s.queue.peakPending,compact(s.profiler.overruns,1),compact(s.fixed.droppedMs,1),
         compact(s.longTasks.browser,1),compact(s.longTasks.cooperative,1),s.viewport[0],s.viewport[1]];
-      const text='BMRT1:'+data.join(','),Q=PadQRModules('./index'),qr=new Q(10,0);
+      const text='BMRT2:'+data.join(','),Q=PadQRModules('./index'),qr=new Q(10,0);
       qr.addData(text);qr.make();
       const canvas=q('qr'),ctx2d=canvas.getContext('2d'),unit=4,n=qr.getModuleCount();
       canvas.width=canvas.height=(n+8)*unit;
       ctx2d.fillStyle='#fff';ctx2d.fillRect(0,0,canvas.width,canvas.height);ctx2d.fillStyle='#000';
       for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(qr.isDark(y,x))ctx2d.fillRect((x+4)*unit,(y+4)*unit,unit,unit);
       D.getElementById('status').textContent='报告已生成';
-      q('qr-size').textContent='二维码 '+text.length+' B · BMRT1';
+      q('qr-size').textContent='二维码 '+text.length+' B · BMRT2';
       q('report-box').hidden=false;
     }
     ctx.listen(q('start'),'click',start);

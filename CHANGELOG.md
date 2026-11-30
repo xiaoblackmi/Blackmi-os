@@ -62,3 +62,5 @@
 ## V3.5 Runtime SDK 2.0 P0-A（独立实验）
 
 完善固定步长暂停恢复和积压统计、协作式任务版本与预算探测、默认关闭的环形 Profiler。新增独立 Runtime Lab、JSON 与单张二维码诊断、浏览器及虚拟时钟验证。[测试证据](TESTING.md#v35-runtime-sdk-p0-a)
+
+- PR #5 复审修正。Scheduler 在选任务后复查截止时间。Profiler 区分滚动统计和全程峰值、样本及累计次数。Lab 暂停补绘不计入采样，`BMRT2` 同步导出统计口径。新增固定热身和 30 秒实时对照。[复测报告](TESTING.md#p0-a-复审修正)

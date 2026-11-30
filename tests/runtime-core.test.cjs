@@ -32,6 +32,18 @@ test('queue detects long step and isolates exceptions and async results',()=>{
   assert.equal(q.runSlice().overruns,1);assert.equal(q.pending(),2);
   const r=q.runSlice();assert.equal(r.errors,2);assert.deepEqual(errors,['bad','async']);assert.equal(q.pending(),0);
 });
+test('queue does not start a selected task if scanning reached or passed the deadline',()=>{
+  for(const spent of [4,6]){
+    let reads=[0,0,spent],seen=[];
+    const q=R.createTaskQueue({clock:()=>reads.length?reads.shift():spent,maxOps:1});
+    q.enqueue('low',0,()=>{seen.push('low');return true;});
+    q.enqueue('high',3,()=>{seen.push('high');return true;});
+    assert.deepEqual(q.runSlice(4),{steps:0,errors:0,pending:2,elapsedMs:spent,overruns:0,maxTaskMs:0,longTasks:0});
+    assert.deepEqual(seen,[]);
+    assert.equal(q.runSlice(4).steps,1);assert.deepEqual(seen,['high']);
+    assert.equal(q.runSlice(4).steps,1);assert.deepEqual(seen,['high','low']);
+  }
+});
 test('aging prevents starvation, operation cap handles a frozen clock',()=>{
   let low=0;const q=R.createTaskQueue({clock:()=>0,maxOps:1});q.enqueue('busy',8,()=>false);q.enqueue('low',-8,()=>{low++;return true;});
   for(let i=0;i<80&&!low;i++)assert.equal(q.runSlice().steps,1);assert.equal(low,1);
@@ -70,6 +82,26 @@ test('profiler separates metric samples and reset',()=>{
   assert.deepEqual(p.summary().frame,{count:1,p50:3,p95:3,max:3});
   assert.deepEqual(p.summary().render,{count:2,p50:1,p95:2,max:2});
   p.reset();assert.equal(p.summary().render.count,0);
+});
+test('profiler preserves run totals and early tails after the rolling window wraps',()=>{
+  const p=R.createProfiler({capacity:2});
+  assert.equal(p.recordOverruns(2),false);
+  p.setEnabled(true);
+  [116.66,16,17,18].forEach(v=>p.sample('frame',v));
+  [62.12,0,1].forEach(v=>p.sample('task',v));
+  assert.equal(p.recordOverruns(1.5),false);
+  assert.equal(p.recordOverruns(-1),false);
+  assert.equal(p.recordOverruns(3),true);
+  p.setEnabled(false);
+  assert.equal(p.sample('frame',500),false);
+  assert.equal(p.recordOverruns(2),false);
+  assert.deepEqual(p.summary().frame,{count:2,p50:17,p95:18,max:18});
+  assert.deepEqual(p.runSummary().frame,{count:4,max:116.66});
+  assert.deepEqual(p.runSummary().task,{count:3,max:62.12});
+  assert.deepEqual([p.stats().slowFrames,p.stats().longTasks,p.stats().overruns],[1,1,3]);
+  p.reset();
+  assert.deepEqual(p.runSummary().frame,{count:0,max:null});
+  assert.deepEqual([p.stats().slowFrames,p.stats().longTasks,p.stats().overruns],[0,0,0]);
 });
 
 test('20/30/60 TPS give identical simulation states at 30/60/144 FPS without saturation',()=>{

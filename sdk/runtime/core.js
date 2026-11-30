@@ -105,6 +105,7 @@
             if(score>best||(score===best&&selected&&(e.last<selected.last||e.last===selected.last&&e.seq<selected.seq))){best=score;selected=e;}
           });
           var before=read(),result;
+          if(before>=deadline)break;
           turn++;selected.last=turn;steps++;
           try{
             result=selected.step(deadline,selected.token);
@@ -129,11 +130,11 @@
   function createProfiler(options){
     var o=options||{},capacity=boundedInt(o.capacity===undefined?240:o.capacity,1,1024,'capacity');
     var metrics=o.metrics||['frame','step','render','queue','pending','task'],enabled=o.enabled===true,dead=false;
-    var buffers=new Map(),longTasks=0,slowFrames=0,read=clock(o.clock);
+    var buffers=new Map(),longTasks=0,slowFrames=0,overruns=0,read=clock(o.clock);
     if(!Array.isArray(metrics)||metrics.length<1||metrics.length>12)throw new Error('Invalid metrics');
     metrics.forEach(function(name){
       if(typeof name!=='string'||!name.length||name.length>32||buffers.has(name))throw new Error('Invalid metric');
-      buffers.set(name,{values:null,index:0,count:0,sum:0});
+      buffers.set(name,{values:null,index:0,count:0,sum:0,total:0,max:null});
     });
     function sample(name,value){
       if(!enabled||!Number.isFinite(value)||value<0)return false;
@@ -142,6 +143,8 @@
       if(!b.values)b.values=new Float64Array(capacity);
       if(b.count===capacity)b.sum-=b.values[b.index];
       b.sum+=value;b.values[b.index]=value;b.index=(b.index+1)%capacity;b.count=Math.min(capacity,b.count+1);
+      if(b.total===0||value>b.max)b.max=value;
+      b.total++;
       if(name==='task'&&value>=50)longTasks++;
       if(name==='frame'&&value>=50)slowFrames++;
       return true;
@@ -159,13 +162,23 @@
         result[name]={count:a.length,p50:percentile(.5),p95:percentile(.95),max:a.length?a[a.length-1]:null};
       });return result;
     }
+    function runSummary(){
+      var result=Object.create(null);
+      buffers.forEach(function(b,name){result[name]={count:b.total,max:b.max};});
+      return result;
+    }
+    function recordOverruns(count){
+      if(!enabled||!Number.isSafeInteger(count)||count<0)return false;
+      overruns+=count;return true;
+    }
     function stats(){
       var frame=buffers.get('frame');
-      return {enabled:enabled,fps:frame&&frame.sum>0?1000*frame.count/frame.sum:null,slowFrames:slowFrames,longTasks:longTasks};
+      return {enabled:enabled,fps:frame&&frame.sum>0?1000*frame.count/frame.sum:null,slowFrames:slowFrames,longTasks:longTasks,overruns:overruns};
     }
-    function reset(){buffers.forEach(function(b){b.index=0;b.count=0;b.sum=0;});longTasks=slowFrames=0;}
-    function dispose(){dead=true;enabled=false;buffers.clear();longTasks=slowFrames=0;}
-    return Object.freeze({sample:sample,measure:measure,summary:summary,stats:stats,reset:reset,dispose:dispose,
+    function reset(){buffers.forEach(function(b){b.index=b.count=b.sum=b.total=0;b.max=null;});longTasks=slowFrames=overruns=0;}
+    function dispose(){dead=true;enabled=false;buffers.clear();longTasks=slowFrames=overruns=0;}
+    return Object.freeze({sample:sample,measure:measure,summary:summary,runSummary:runSummary,recordOverruns:recordOverruns,
+      stats:stats,reset:reset,dispose:dispose,
       setEnabled:function(value){if(!dead)enabled=value===true;}});
   }
 

@@ -54,3 +54,5 @@ PR #2（SDK）、#3（三国 RC2）、#4（AI Arena RC2）依次合入 main，�
 ## 2026-11-30 V3.5 Runtime SDK P0-A
 
 在 `feature/3.5-runtime-sdk` 完善既有 Core 三模块，并交付 [Runtime Lab](labs/Blackmi_Runtime_Lab.html)。Lab 内嵌 V3.4 App 生命周期和 QR 编码器，保留正式客户端字节。浏览器和合成性能证据见 [TESTING.md](TESTING.md#v35-runtime-sdk-p0-a)。实际 C6/WPS 表现待验，C5 AI Companion 保持暂停。
+
+PR #5 独立复审基线为 `3df723eeeaf1f1b6a2eeea8ef3ccbceeb41d81bb`。复审补丁覆盖 Scheduler 启动边界、Profiler 全程统计和 Lab 暂停采样。当前诊断格式为 JSON schema 2 / `BMRT2`。真机待验，补丁提交后进入独立复审。[复测报告](TESTING.md#p0-a-复审修正)

@@ -84,3 +84,5 @@ AI Arena 候选在大厅应用层增加虚拟座位和共用调度。现有 `Bla
 ## V3.5 Runtime SDK P0-A 实验
 
 固定步长、协作式调度和 Profiler 已在独立 Runtime Lab 接入现有应用生命周期。实验接口通过 `BlackmiRuntimeCore` 按需静态加载，正式客户端仍为 V3.4 RC2。[实验 API 与构建](sdk/runtime/README.md)
+
+Scheduler 在优先级扫描后复查截止时间。Profiler 的 `summary()` 返回滚动统计，`runSummary()` 保留本次运行峰值与样本数，`stats()` 包含累计慢帧和超预算步数。Lab 导出 JSON schema 2 和 `BMRT2` 二维码。
