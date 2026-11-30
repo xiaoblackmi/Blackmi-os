@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<!-- ai -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Blackmi OS · Runtime Lab</title>
+<style>
+:root{color-scheme:dark;--surface:#151d29;--edge:#2e3c50;--text:#e9eff7;--muted:#a4b4c9;--accent:#b7e8c8;background:#0e141d;color:var(--text);font:14px/1.35 system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;padding:10px 14px 48px}main{max-width:1080px;margin:auto}
+header,.row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:8px}
+h1{font-size:19px;margin:0}header p{margin:2px 0 0;color:var(--muted);font-size:12px}
+.grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:9px}
+section{background:var(--surface);padding:8px;border:1px solid var(--edge);border-radius:8px;min-width:0}
+canvas{display:block;width:100%;height:clamp(120px,37vh,260px);background:#101925;border-radius:4px}
+.controls{margin:7px 0 0}label{display:inline-flex;align-items:center;gap:4px;color:var(--muted)}
+button,select,textarea{font:inherit;color:var(--text);background:#202c3c;border:1px solid var(--edge);border-radius:5px;padding:5px 8px;min-height:32px}
+button{cursor:pointer}button.primary{background:var(--accent);color:#142c23;font-weight:700}button:disabled{opacity:.48;cursor:default}
+dl{display:grid;grid-template-columns:1fr auto;gap:5px;margin:4px 0 10px;font-variant-numeric:tabular-nums}
+dt{color:var(--muted)}dd{margin:0;text-align:right}small{color:var(--muted)}#runtime-view[hidden],[hidden]{display:none!important}
+#report-box{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:8px}textarea{width:100%;resize:vertical;min-height:85px}#qr{width:195px;height:195px;image-rendering:pixelated}#status{color:var(--accent)}
+@media(max-width:650px){.grid,#report-box{grid-template-columns:1fr}}
+</style>
+</head>
+<body><main>
+<header><div><h1>Runtime Lab</h1><p>Canvas 2D 合成负载 · P0-A</p></div><div class="row"><span id="status" role="status">就绪</span><button id="app-toggle" type="button">关闭实验</button></div></header>
+<div id="runtime-view"></div>
+</main>
+<script>
+'use strict';
+const D=document, APPS=Object.create(null), wins=Object.create(null), state={active:'',dark:true};
+const iconPaths={apps:''}, coreStatus={label:'离线'}, busEvents=new Map();
+const appId='runtime-lab', rootNode=D.getElementById('runtime-view');
+const bus={
+  on(key,fn){
+    let set=busEvents.get(key);
+    if(!set){set=new Set();busEvents.set(key,set);}
+    set.add(fn);
+    return function(){set.delete(fn);if(!set.size)busEvents.delete(key);};
+  },
+  emit(key,value){const set=busEvents.get(key);if(set)Array.from(set).forEach(fn=>fn(value));}
+};
+function body(){return rootNode;}
+function scheduleDesktop(){}
+function openApp(id){
+  if(id!==appId||wins[id])return;
+  wins[id]=rootNode;rootNode.hidden=false;state.active=id;mountRegistered(id);reconcileApps();
+  D.getElementById('app-toggle').textContent='关闭实验';
+  D.getElementById('status').textContent='就绪';
+}
+function closeApp(id){
+  if(!wins[id])return;
+  disposeRegistered(id);
+  delete wins[id];state.active='';rootNode.textContent='';rootNode.hidden=true;
+  D.getElementById('app-toggle').textContent='打开实验';
+  D.getElementById('status').textContent='实验已关闭';
+}
+<!-- framework -->
+</script>
+<script><!-- qr --></script>
+<script><!-- core --></script>
+<script><!-- lab --></script>
+</body></html>

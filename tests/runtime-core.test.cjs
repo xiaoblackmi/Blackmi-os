@@ -71,3 +71,122 @@ test('profiler separates metric samples and reset',()=>{
   assert.deepEqual(p.summary().render,{count:2,p50:1,p95:2,max:2});
   p.reset();assert.equal(p.summary().render.count,0);
 });
+
+test('20/30/60 TPS give identical simulation states at 30/60/144 FPS without saturation',()=>{
+  for(const tps of [20,30,60]){
+    const states=[30,60,144].map(fps=>{
+      let value=7,previous=0;
+      const f=R.createFixedStep({stepMs:1000/tps,onStep:(dt,tick)=>{value=Math.imul(value,tick+1)+tick|0;}});
+      for(let i=1;i<=fps*15;i++){
+        const now=i*1000/fps;
+        const r=f.advance(now,now-previous);
+        assert(r.alpha>=0&&r.alpha<1);previous=now;
+      }
+      assert.equal(f.stats().droppedMs,0);
+      assert.equal(f.stats().ticks,15*tps);
+      return value;
+    });
+    assert.equal(new Set(states).size,1);
+  }
+});
+test('pause and resume discard accumulated and first post-resume delta',()=>{
+  const draws=[];
+  const f=R.createFixedStep({onStep(){},onDraw:a=>draws.push(a)});
+  f.advance(10,10);f.pause();
+  assert.equal(f.advance(1800,1790).steps,0);
+  assert.equal(f.stats().remainderMs,0);
+  f.resume();assert.equal(f.advance(1900,1880).steps,0);
+  assert.equal(f.advance(1921,21).steps,1);
+  assert.equal(draws.length,3);assert.equal(f.stats().droppedMs,0);
+});
+test('backward and nonfinite timestamps preserve the last valid remainder',()=>{
+  const f=R.createFixedStep({onStep(){},maxDeltaMs:40,maxSteps:1});
+  f.advance(10,10);
+  for(const [now,dt] of [[NaN,20],[9,55],[1000,Infinity],[12,-1]])assert.equal(f.advance(now,dt).alpha,.5);
+  const r=f.advance(200,135);
+  assert.equal(r.steps,1);assert.equal(r.droppedMs,115);assert.equal(r.alpha,.5);
+  assert.equal(f.stats().peakBacklogMs,50);assert.equal(f.stats().invalidFrames,4);
+});
+test('pause inside a step or draw stops that advance and blocks reentry',()=>{
+  let n=0;
+  const f=R.createFixedStep({onStep(){if(++n===1)f.pause();},onDraw(){assert.throws(()=>f.advance(0,0),/Reentrant/);}});
+  assert.equal(f.advance(100,100).steps,1);assert.equal(f.stats().paused,true);
+  f.resume();f.advance(200,20);assert.equal(f.advance(240,40).steps,2);
+});
+test('queue invalidates stale epochs and task tokens across cancellation, replacement and close',()=>{
+  const q=R.createTaskQueue({clock:()=>0,maxOps:1,maxQueued:2});
+  const initial=q.generation();let token;
+  q.enqueue('x',1,(_,t)=>{token=t;assert.equal(t.isCurrent(),true);return false;},initial);
+  q.runSlice();assert.equal(token.generation,initial);assert.equal(q.cancel('x'),true);
+  assert.equal(token.isCurrent(),false);
+  q.enqueue('x',0,()=>true,initial);
+  const current=q.invalidate();assert.equal(q.pending(),0);
+  assert.equal(q.enqueue('late',0,()=>true,initial),false);
+  assert.equal(q.enqueue('new',0,()=>true,current),true);
+  q.dispose();assert.equal(q.stats().disposed,true);assert.equal(q.pending(),0);
+  assert.equal(q.enqueue('closed',0,()=>true),false);
+});
+test('queue overruns are cooperative, stale callbacks cannot affect a new generation',()=>{
+  let now=0,task;
+  const q=R.createTaskQueue({clock:()=>now,maxSliceMs:4});
+  q.enqueue('outer',1,(_,t)=>{
+    task=t;assert.throws(()=>q.runSlice(),/Reentrant/);now+=55;
+    q.enqueue('inner',0,()=>true,q.invalidate());return false;
+  });
+  const r=q.runSlice(2);
+  assert.deepEqual([r.steps,r.maxTaskMs,r.longTasks,r.overruns,r.pending],[1,55,1,1,1]);
+  assert.equal(task.isCurrent(),false);assert.equal(q.runSlice().steps,1);
+  assert.equal(q.stats().peakPending,1);assert.equal(q.stats().overruns,1);
+});
+test('clock regression and bad samples cannot permanently close the slice',()=>{
+  let now=10;
+  const q=R.createTaskQueue({clock:()=>now,maxOps:1});
+  q.enqueue('a',0,()=>{now=5;return false;});
+  assert.equal(q.runSlice().elapsedMs,0);
+  now=NaN;assert.throws(()=>q.runSlice(),/Invalid clock/);
+  now=30;assert.equal(q.runSlice().steps,1);
+});
+test('profiler stays clock-free while off, counts slow frames and preserves FIFO FPS',()=>{
+  let time=0,reads=0;
+  const p=R.createProfiler({capacity:2,clock:()=>{reads++;return time;}});
+  assert.equal(p.measure('step',()=>4),4);assert.equal(reads,0);
+  p.setEnabled(true);p.measure('step',()=>{time+=2;});
+  [60,10,30].forEach(v=>p.sample('frame',v));p.sample('task',50);p.sample('task',49);
+  assert.equal(p.stats().fps,50);assert.equal(p.stats().slowFrames,1);assert.equal(p.stats().longTasks,1);
+  assert.equal(p.summary().step.max,2);
+  p.reset();assert.equal(p.stats().fps,null);assert.equal(p.stats().longTasks,0);
+  p.dispose();p.setEnabled(true);assert.equal(p.stats().enabled,false);
+});
+test('30-minute virtual runtime keeps profiler, scheduler and FPS-independent tick counts bounded',()=>{
+  let now=0;
+  const f=R.createFixedStep({stepMs:1000/30,onStep(){}});
+  const q=R.createTaskQueue({clock:()=>now,maxOps:2,maxQueued:4});
+  const p=R.createProfiler({capacity:300,enabled:true});
+  for(let i=1;i<=108000;i++){
+    now=i*1000/60;
+    const r=f.advance(now,1000/60);assert.equal(r.droppedMs,0);
+    q.enqueue('job',0,()=>true,q.generation());q.runSlice();
+    p.sample('frame',1000/60);p.sample('pending',q.pending());
+  }
+  assert.equal(f.stats().ticks,54000);assert.equal(p.summary().frame.count,300);
+  assert.equal(q.stats().peakPending,1);
+  f.dispose();q.dispose();p.dispose();
+});
+
+test('Lab rebuild is exact and embeds V3.4 framework, encoder and AIGC without client changes',()=>{
+  const fs=require('node:fs'),crypto=require('node:crypto'),vm=require('node:vm');
+  const {build,base,output,section}=require('../sdk/runtime/build-lab.cjs');
+  const baseBytes=fs.readFileSync(base);
+  const blob=crypto.createHash('sha1').update('blob '+baseBytes.length+'\0').update(baseBytes).digest('hex');
+  assert.equal(blob,'b8244de87346556ee0a79f6bbd9631189e5826f4');
+  const source=baseBytes.toString(),lab=fs.readFileSync(output,'utf8');
+  const scripts=Array.from(source.matchAll(/<script>([\s\S]*?)<\/script>/g),part=>part[1]);
+  assert.equal(lab,build());
+  assert(lab.includes(source.match(/<meta name="AIGC"[^>]+>/)[0]));
+  assert(lab.includes(section(scripts.find(s=>s.includes('/* Blackmi App Framework 1.0')),
+    '/* Blackmi App Framework 1.0','/* Local compatibility monitor')));
+  assert(lab.includes(section(scripts.find(s=>s.includes('var PadQRModules=')),
+    '/* Bundled QRCode encoder','/* PAD LAB QR decoder')));
+  assert(!/<script\s+[^>]*src\s*=|\bRTCPeerConnection\b|BlackmiV2Codec/.test(lab));
+  for(const part of lab.matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(part[1]);
+});

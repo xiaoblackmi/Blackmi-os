@@ -80,3 +80,7 @@ Lobby 逐接收者构建并校验整批快照，完成校验后才派发。单�
 AI Arena 候选在大厅应用层增加虚拟座位和共用调度。现有 `BlackmiSDK.games.register` 与类型定义沿用原契约。人机接入使用 `sdk/bots/` 下的内嵌适配器与同步策略。已有游戏可先提供行动窗口、接收方合法候选和自己的私有视图，再加入策略文件。客户端仍使用同版单 HTML。
 
 `setup.bots` 和快照 `state.bots` 是可选的显示元数据数组。规则用 `players` 获取已参赛的 ID，UI 可以继续通过 `game.playerName(id)` 显示名称。等待准备、开局、断线、错误及快照限制由大厅负责。[人机开发指南](sdk/bots/README.md)
+
+## V3.5 Runtime SDK P0-A 实验
+
+固定步长、协作式调度和 Profiler 已在独立 Runtime Lab 接入现有应用生命周期。实验接口通过 `BlackmiRuntimeCore` 按需静态加载，正式客户端仍为 V3.4 RC2。[实验 API 与构建](sdk/runtime/README.md)

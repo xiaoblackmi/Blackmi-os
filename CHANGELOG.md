@@ -58,3 +58,7 @@
 - PR #2、#3、#4 依次合入 main，最新合并提交 `5ed722cc4e21d56727e0ea809c7edc5e71245cff`。审查提交 `098563447b65f12e6b3aefabfc8b9d5715ea018a`。
 - 最新下载指向 [V3.4 AI Arena RC2](client/Blackmi_OS_V3.4_AI_Arena_RC2.html)，677344 B，Git blob `b8244de87346556ee0a79f6bbd9631189e5826f4`，合并后与审查产物完全一致。保留历史构建，无额外客户端改动。
 - 独立复审通过可复现构建、11 项冻结区域、30 局王国及 32 局五子棋。开发者报告 86/86 自动化通过。C6/WPS 单机与真实混桌、长时性能仍待验收；main 发布不等于实机验收通过。
+
+## V3.5 Runtime SDK 2.0 P0-A（独立实验）
+
+完善固定步长暂停恢复和积压统计、协作式任务版本与预算探测、默认关闭的环形 Profiler。新增独立 Runtime Lab、JSON 与单张二维码诊断、浏览器及虚拟时钟验证。[测试证据](TESTING.md#v35-runtime-sdk-p0-a)
