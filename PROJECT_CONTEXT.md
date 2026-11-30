@@ -50,3 +50,9 @@ PR #4 的策略复审候选从已审查的 `7c4756462aa872179e5ceace9655d2613434
 ## 2026-11-28 main 发布交接
 
 PR #2（SDK）、#3（三国 RC2）、#4（AI Arena RC2）依次合入 main，最新下载已指向 RC2，未改动客户端字节。合并提交依次为 `a11bc911e82f509fdac1c24ae01b97d18bc0b153`、`4ba5b98240b69207d33f361af9e806e4d246d9e9`、`5ed722cc4e21d56727e0ea809c7edc5e71245cff`。独立 RC2 复审验证重构建、11项冻结区域、30局王国及32局五子棋（16013次策略决策）；开发者报告86/86测试及Chromium 80双视口通过。真实RTC仍止于ICE收集超时，C6/WPS单机、混桌及长时性能待验收。V3.5 Runtime SDK 为后续拟议方向，尚未启动。
+
+## 2026-11-30 V3.5 Runtime SDK P0-A
+
+在 `feature/3.5-runtime-sdk` 完善既有 Core 三模块，并交付 [Runtime Lab](labs/Blackmi_Runtime_Lab.html)。Lab 内嵌 V3.4 App 生命周期和 QR 编码器，保留正式客户端字节。浏览器和合成性能证据见 [TESTING.md](TESTING.md#v35-runtime-sdk-p0-a)。实际 C6/WPS 表现待验，C5 AI Companion 保持暂停。
+
+PR #5 独立复审基线为 `3df723eeeaf1f1b6a2eeea8ef3ccbceeb41d81bb`。复审补丁覆盖 Scheduler 启动边界、Profiler 全程统计和 Lab 暂停采样。当前诊断格式为 JSON schema 2 / `BMRT2`。真机待验，补丁提交后进入独立复审。[复测报告](TESTING.md#p0-a-复审修正)
