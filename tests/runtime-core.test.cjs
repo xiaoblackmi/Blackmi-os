@@ -48,3 +48,26 @@ test('profiler bounded ring and disabled or invalid samples',()=>{
   assert.deepEqual(p.summary().frame,{count:3,p50:3,p95:4,max:4});
   p.reset();assert.equal(p.summary().frame.count,0);p.dispose();assert.equal(p.sample('frame',1),false);
 });
+
+test('fixed step disposal within callback stops remaining steps and drawing',()=>{
+  let ticks=0,draw=0;const f=R.createFixedStep({stepMs:20,onStep(){ticks++;f.dispose();},onDraw(){draw++;}});
+  f.advance(100,100);assert.equal(ticks,1);assert.equal(draw,0);assert.equal(f.advance(200,100).steps,0);
+});
+test('queue callback errors do not remove a replacement or prevent later work',()=>{
+  const q=R.createTaskQueue({clock:()=>0,maxOps:1,onError(){throw Error('diagnostics');}});
+  let called=0;q.enqueue('same',0,()=>{q.cancel('same');q.enqueue('same',0,()=>{called++;return true;});throw Error('old');});
+  assert.equal(q.runSlice().errors,1);assert.equal(q.pending(),1);
+  q.runSlice();assert.equal(called,1);assert.equal(q.pending(),0);
+});
+test('queue rejects invalid budget and capacity, remains usable',()=>{
+  const q=R.createTaskQueue({clock:()=>0,maxQueued:1});
+  assert.throws(()=>q.runSlice(-1));assert.throws(()=>q.enqueue('x',99,()=>true));
+  assert.equal(q.enqueue('x',0,()=>true),true);assert.equal(q.runSlice().steps,1);
+});
+test('profiler separates metric samples and reset',()=>{
+  const p=R.createProfiler({metrics:['frame','render'],enabled:true,capacity:2});
+  p.sample('frame',3);p.sample('render',1);p.sample('render',2);
+  assert.deepEqual(p.summary().frame,{count:1,p50:3,p95:3,max:3});
+  assert.deepEqual(p.summary().render,{count:2,p50:1,p95:2,max:2});
+  p.reset();assert.equal(p.summary().render.count,0);
+});
