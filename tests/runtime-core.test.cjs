@@ -28,7 +28,7 @@ test('queue bounds, duplicates, priority and cancellation',()=>{
 });
 test('queue detects long step and isolates exceptions and async results',()=>{
   let now=0;const errors=[];const q=R.createTaskQueue({clock:()=>now,maxSliceMs:4,onError:k=>errors.push(k)});
-  q.enqueue('long',4,()=>{now+=8;return true;});q.enqueue('bad',1,()=>{throw Error('bad');});q.enqueue('async',0,()=>Promise.resolve(true));
+  q.enqueue('long',4,()=>{now+=8;return true;});q.enqueue('bad',1,()=>{throw Error('bad');});q.enqueue('async',0,()=>Promise.reject(Error('rejected async task')));
   assert.equal(q.runSlice().overruns,1);assert.equal(q.pending(),2);
   const r=q.runSlice();assert.equal(r.errors,2);assert.deepEqual(errors,['bad','async']);assert.equal(q.pending(),0);
 });
