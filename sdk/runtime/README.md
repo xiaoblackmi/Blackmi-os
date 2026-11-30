@@ -6,16 +6,16 @@
 
 ## 已有原型
 
-[kernel.js](kernel.js)：独立、无依赖、无自建 RAF/定时器、无网络。CommonJS 或普通脚本可加载，浏览器试验名 BlackmiRuntimeKernel，不是已发布公共 SDK API。
+[core.js](core.js)：独立、无依赖、无自建 RAF/定时器、无网络。CommonJS 或普通脚本可加载，浏览器试验名 BlackmiRuntimeCore，不是已发布公共 SDK API。开发期间出现两份独立草案，选用已有 core.js，重复 kernel 草案保留于历史提交 f20bfcc，不同时打包两套实现。
 
-- createFixedStep({stepMs,maxSteps,maxDelta,onStep,onDraw,onOverrun})：由现有 ctx.onFrame 驱动。advance(now,dt) 返回 steps、droppedMs、alpha；reset/dispose。只适用单机或视觉模拟，不可丢弃房主权威 tick。
-- createTaskQueue({maxQueued,maxSteps,maxSliceMs,clock,onError})：enqueue(key,priority,step) 返回是否接纳；step(deadline) 返回 true 完成、false 继续；按 key 去重、容量及步数上限、优先级与 aging；runSlice(budgetMs) 返回工作统计；cancel/clear/dispose。同步 JS 无抢占能力，超时仅记录。
-- createProfiler({capacity,enabled})：默认关闭，有界环形样本，record/snapshot/reset/setEnabled；p50/p95/max/count。仅记录调用方提供的数值，不代表 GPU 完成、网络延迟或真实内存。
+- createFixedStep({stepMs,maxSteps,onStep,onDraw,onOverrun})：由现有 ctx.onFrame 驱动。advance(now,dt) 返回 steps、droppedMs、alpha；reset/dispose。只适用单机或视觉模拟，不可丢弃房主权威 tick。
+- createTaskQueue({maxQueued,maxOps,maxSliceMs,clock,onError})：enqueue(key,priority,step) 返回是否接纳；step(deadline) 返回 true 完成、false 继续；按 key 去重、容量及操作数上限、优先级与 aging；runSlice(budgetMs) 返回统计；cancel/pending/dispose。同步 JS 无抢占能力。
+- createProfiler({capacity,enabled,metrics})：默认关闭，有界环形样本，sample/summary/reset/setEnabled/dispose；p50/p95/max/count。仅记录调用方提供的数值，不代表 GPU 完成、网络延迟或真实内存。
 
-原型新增 5,960 ASCII bytes（未打包、未压缩）。11 项逻辑夹具用隔离 JS 环境执行通过（node:test/assert 的简化替身），不是实际 Node 测试运行或浏览器测试。复测命令：
+现有 core.js 6,668 ASCII bytes（未打包、未压缩）。12 项逻辑夹具用隔离 JS 环境执行通过（node:test/assert 的简化替身），不是实际 Node 测试运行或浏览器测试。复测命令：
 
 ```sh
-node --test tests/runtime-kernel.test.cjs
+node --test tests/runtime-core.test.cjs
 node --test --test-concurrency=1 tests/*.test.cjs
 ```
 
