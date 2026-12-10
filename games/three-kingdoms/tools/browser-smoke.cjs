@@ -6,6 +6,7 @@ const {pathToFileURL}=require('node:url');
 const {release:rc2}=require('../build.cjs');
 const release=process.env.THREE_KINGDOMS_TEST_CLIENT||rc2;
 const expectedTitle=process.env.THREE_KINGDOMS_TEST_TITLE||'Blackmi OS · 3.3 Three Kingdoms RC2';
+const expectedGameCount=Number(process.env.THREE_KINGDOMS_TEST_COUNT||15);
 
 const puppeteer=require(process.env.THREE_KINGDOMS_PUPPETEER || 'puppeteer-core');
 const chromium=process.env.THREE_KINGDOMS_CHROMIUM;
@@ -166,7 +167,7 @@ async function check(page,width,height,fixtureUrl) {
     await page.setViewport({width,height,deviceScaleFactor:2,hasTouch:true,isLandscape:true});
     await page.goto(pathToFileURL(release).href);
     assert.equal(await page.title(),expectedTitle);
-    assert.deepEqual(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio,BlackmiSDK.games.list().length]),[width,height,2,15]);
+    assert.deepEqual(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio,BlackmiSDK.games.list().length]),[width,height,2,expectedGameCount]);
     await page.evaluate(()=>BlackmiSDK.apps.launch('game-center'));
     await page.tap('[data-g="open:three-kingdoms"]');
     await page.waitForSelector(app+' [data-gate]',{visible:true});
@@ -202,7 +203,7 @@ async function check(page,width,height,fixtureUrl) {
     assert.equal(board.textClipped,false,JSON.stringify(board));
     assert.equal(await page.$$eval(app+' .tk-seat',nodes=>nodes.length),7);
     await tap('[data-seat="1"]');
-    await matches('[data-info-body]',/射程.+你到对方 1.+对方到你 1/s);
+    await matches('[data-info-body]',/(?:射程|行动范围).+你到对方 1.+对方到你 1/s);
     await tap('[data-close-info]');
     await tap('[data-card="'+card+'"]');
     await page.waitForSelector(app+' [data-seat="1"].tk-legal',{visible:true});
@@ -236,12 +237,12 @@ async function check(page,width,height,fixtureUrl) {
     await assertWindow('play');
 
     card=await apply('duel');
-    await checkEffect(/论阵.*放弃受 1 伤害/);
+    await checkEffect(/论阵.*放弃(?:受 1 伤害|则扣减 1 点体力)/);
     await respond('[data-card="'+card+'"]');
     await wait(()=>tkTestLobby.state.data.pending.type==='duel' && tkTestLobby.state.data.pending.seat===1);
 
     card=await apply('rescue');
-    await checkEffect(/伤害来源 2席.*3席.*濒死.*1席.*应救/);
+    await checkEffect(/(?:伤害|体力扣减)来源 2席.*3席.*(?:濒死|体力告急).*1席.*应救/);
     assert.match(await info('[data-detail]'),/可发动 行医/);
     await respond('[data-card="'+card+'"]');
     await wait(()=>tkTestLobby.match.rules.seats[2].hp===1);
