@@ -55,3 +55,6 @@ PR #2（SDK）、#3（三国 RC2）、#4（AI Arena RC2）依次合入 main，�
 ## 2026-12-10 V3.4.1 Archers 候选
 
 `feature/3.4.1-archers` 基于 `edition/v3.4-copy-clarity` 的 `8defd17682126c4709802d48820d7ebcf99a79bb`，输入 HTML blob `081d2ba95063100461e47a7426a02d813b6359aa`。追加 SDK 游戏模块及本地模式，生成 [第 16 款游戏候选](client/Blackmi_OS_V3.4.1_Archers.html)。继续沿用现有大厅及协议。C6/WPS 跨设备、音效、30/60 FPS 和长时稳定性待验收。[测试报告](TESTING.md#v341-archers-候选)
+
+
+PR #6 的 RC2 复审基线为 `25a0838a21396f5feaadcd8e815166bc8a3b532c`。新增产物 `client/Blackmi_OS_V3.4.1_Archers_RC2.html`，旧候选留档。权威结算与可见回放分离，房主仍经现有 SDK 分发快照。新增挂机及总时限、沉浸模式、默认 30 FPS、统计及五关 AI 量化验证。[复审测试](TESTING.md#v341-archers-rc2)

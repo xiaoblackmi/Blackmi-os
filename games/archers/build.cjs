@@ -4,14 +4,14 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {Script}=require('node:vm');
 const base=path.join(__dirname,'../../client/Blackmi_OS_V3.4_RC2_CopyClarity.html');
-const release=path.join(__dirname,'../../client/Blackmi_OS_V3.4.1_Archers.html');
+const release=path.join(__dirname,'../../client/Blackmi_OS_V3.4.1_Archers_RC2.html');
 const baseBlob='081d2ba95063100461e47a7426a02d813b6359aa';
-const modules=['data.js','physics.js','ai.js','rules.js','renderer.js','ui.js','register.js'];
+const modules=['data.js','physics.js','ai.js','rules.js','replay.js','renderer.js','ui.js','register.js'];
 const read=file=>fs.readFileSync(path.join(__dirname,file),'utf8');
 const oldVersion='name="blackmi-version" content="3.4"';
 const newVersion='name="blackmi-version" content="3.4.1"';
 const oldEdition="APP_EDITION='AI Arena RC2 · 文案说明版'";
-const newEdition="APP_EDITION='Archers · 弓箭手们'";
+const newEdition="APP_EDITION='Archers RC2 · 弓箭手们'";
 function original(){
   const bytes=fs.readFileSync(base);
   const blob=crypto.createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');

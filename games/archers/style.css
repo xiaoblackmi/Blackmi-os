@@ -43,3 +43,19 @@
   .arch-top{grid-template-columns:minmax(68px,1fr) minmax(86px,1.35fr) minmax(68px,1fr);padding:2px 4px}
   .arch-bar{justify-content:flex-start}.arch-roles .arch-role small{display:none}
 }
+.window.arch-immersive:not(.inactive):not(.min),
+body.lite .window.arch-immersive:not(.inactive):not(.min){
+  top:29px!important;right:4px!important;bottom:calc(4px + var(--bm-host-notice))!important;left:4px!important;
+  width:auto!important;height:auto!important;min-height:0!important;min-width:0!important;z-index:9001!important
+}
+body.bm-keyboard .window.arch-immersive:not(.inactive):not(.min){
+  bottom:var(--bm-keyboard-bottom)!important
+}
+.window.arch-immersive .gplay{padding:2px 3px}
+.window.arch-immersive .arch-local{padding:2px}
+.arch-stats{font-size:12px;text-align:center;margin:1px 0 4px}
+@media(max-height:450px){
+  .window.arch-immersive .arch-top{padding:2px 7px}
+  .window.arch-immersive .arch-bar{padding:2px}
+  .window.arch-immersive .arch-stage{min-height:64px}
+}

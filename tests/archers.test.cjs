@@ -7,6 +7,7 @@ const {performance}=require('node:perf_hooks');
 const D=require('../games/archers/data');
 const P=require('../games/archers/physics');
 const R=require('../games/archers/rules');
+const Replay=require('../games/archers/replay');
 const AI=require('../games/archers/ai');
 const B=require('../games/archers/build.cjs');
 const scripts=html=>[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
@@ -139,6 +140,133 @@ test('all five challenge difficulties take bounded autonomous actions',()=>{
   assert.notDeepEqual(a,b);
   assert(Number.isFinite(a.power)&&Number.isFinite(b.power));
 });
+test('shot stats count a double impact once and keep best damage and streak after a miss',()=>{
+  const stats=R.newStats();
+  R.recordShot(stats,[{kind:'head',damage:41},{kind:'blast'},{kind:'body',damage:17}]);
+  R.recordShot(stats,[{kind:'leg',damage:18}]);
+  R.recordShot(stats,[{kind:'miss'}]);
+  assert.deepEqual(stats,{shots:3,hits:2,maxDamage:58,combo:0,bestCombo:2});
+  const x=match();x.next();
+  x.act(0,'shoot',{angle:.4,power:.12,skill:false});
+  assert.equal(x.view().stats[0].shots,0);
+  x.next();
+  assert.equal(x.view().stats[0].shots,1);
+  assert.equal(x.view().stats[1].shots,0);
+  assert.equal(x.view().recent.round,1);
+  x.view().stats[0].shots=0;
+  assert.equal(x.view().stats[0].shots,1);
+});
+test('third consecutive timeout forfeits, movement does not reset; active shot resets',()=>{
+  const x=match();x.next();
+  const miss=(i,delay)=>{
+    if(delay)x.advance(delay);
+    x.act(i,'shoot',{angle:.4,power:.12,skill:false});x.next();
+  };
+  x.next();x.next();miss(1);
+  assert.deepEqual(x.view().idle,[1,0]);
+  x.next();x.next();miss(1);
+  assert.deepEqual(x.view().idle,[2,0]);
+  miss(0);miss(1);
+  assert.deepEqual(x.view().idle,[0,0]);
+  x.next();x.next();miss(1);x.next();x.next();miss(1);
+  x.act(0,'move',{delta:24});
+  x.next();
+  assert.equal(x.view().phase,'end');assert.equal(x.view().endReason,'idle');
+  assert.deepEqual(x.view().idle,[3,0]);assert.equal(x.view().flight,null);
+  assert.deepEqual(x.finishes,['R']);
+  assert.equal(x.m.tick(x.time()+60000),false);
+});
+test('eight-minute authority limit adjudicates HP, draws ties and lets committed strikes finish',()=>{
+  const x=match();x.next();
+  assert.equal(x.view().matchDeadline-x.time(),R.MATCH_MS);
+  x.advance(R.MATCH_MS);
+  assert.deepEqual(x.finishes,[null]);assert.equal(x.view().endReason,'time');
+  const y=match({seed:161});y.act(0,'role',{role:4});y.next();
+  let lastShot;
+  for(let i=0;i<80;i++){
+    let d=y.view();
+    if(d.phase==='end')break;
+    const left=d.matchDeadline-y.time();
+    if(left<11000){
+      if(left>200)y.advance(left-200);
+      d=y.view();lastShot=d.round;
+      y.act(d.turn,'shoot',{angle:.11,power:.06,skill:false});
+      assert.equal(y.advance(200),false);
+      assert.equal(y.view().phase,'flight');y.next();break;
+    }
+    y.advance(8500);d=y.view();
+    let angle=.11,power=.06;
+    if(i===0){
+      const input={ground:D.MAPS[d.map].ground,bodies:d.bodies.map(z=>body(...z)),
+        hp:d.hp,roles:d.roles,wind:d.wind,round:d.round,turn:d.turn};
+      for(let g=17;g<80&&power===.06;g++)for(let k=75;k<=100;k++){
+        const a=g*Math.PI/180,p=k/100;
+        const hit=P.simulate({...input,shot:{angle:a,power:p,skill:false}});
+        if(hit.hp[1]<100&&hit.hp[1]>0){angle=a;power=p;break;}
+      }
+      assert(power>.06,'fixture finds a nonlethal hit');
+    }
+    y.act(d.turn,'shoot',{angle,power,skill:false});y.next();
+  }
+  assert(lastShot);
+  assert.deepEqual(y.finishes,['L']);assert.equal(y.view().endReason,'time');
+  assert.equal(y.view().recent.round,lastShot);
+});
+test('delayed and recovered playback retains landing, knockback, camera focus and no duplicate events',()=>{
+  const x=match();x.act(0,'role',{role:2});x.next();
+  x.act(0,'shoot',{angle:.16,power:.59,skill:true});
+  const live=x.view().flight;
+  x.next();const settled=x.view();
+  assert.equal(settled.recent.round,live.round);
+  for(const networkDelay of [40,300,850,2100,30000]){
+    const tape=Replay.create(),effects=[];
+    tape.accept({...settled,serverTime:live.started+networkDelay},true);
+    const initial=tape.advance(0,settled,e=>effects.push(e));
+    assert(initial<live.events[0].step);
+    assert(effects.length===0);
+    tape.advance(60000,settled,e=>effects.push(e));
+    assert(tape.advance(0,settled,e=>effects.push(e))-initial<=8);
+    tape.accept({...settled,serverTime:settled.serverTime+90000},false);
+    let final=0;
+    for(let i=0;tape.shot()&&i<400;i++){
+      final=tape.advance(i%7===0?104:1000/30,settled,e=>effects.push(e));
+      tape.complete(settled);
+    }
+    assert.equal(final,live.ticks);assert.deepEqual(effects,live.events);
+    tape.accept(settled,false);assert.equal(tape.shot(),null);
+  }
+  const landed={x:2923,y:580},target={x:2868,footY:600,offY:-27};
+  assert.deepEqual(Replay.cameraAnchor({projectiles:[],players:[{},target],landing:{...landed,target:1}}),{x:2868,y:503});
+  assert.equal(Replay.cameraAnchor({projectiles:[],players:[{},target],landing:landed}),landed);
+  const active=Replay.create(),data=x.view();
+  active.accept({...data,recent:null,flight:live,serverTime:live.started},true);
+  active.advance(33,data,()=>{});active.accept(data,false);
+  x.act(1,'shoot',{angle:.16,power:.49,skill:false});
+  active.accept(x.view(),false);
+  assert.equal(active.shot().round,1);
+  for(let n=0;active.shot().round===1&&n<400;n++){active.advance(33,x.view(),()=>{});active.complete(x.view());}
+  assert.equal(active.shot().round,2);
+});
+test('five difficulties have increasing common-fixture hit and damage rates',t=>{
+  const seed=0x240903,rows=[];
+  for(let level=0;level<D.LEVELS.length;level++){
+    let hits=0,head=0,damage=0;
+    for(let i=0;i<500;i++){
+      const random=R.makeRandom(seed+i*19),ground=D.MAPS[i%5].ground,wind=random()*2-1;
+      const roles=[(i/25|0)%5,(i/5|0)%5],positions=[570+random()*330,2500+random()*530];
+      const input={ground,turn:1,wind,roles,round:i%12+1,hp:[100,100],bodies:positions.map(x=>body(x,P.groundY(ground,x)))};
+      const result=P.simulate({...input,shot:AI.solve(input,level,random,!!D.ROLES[roles[1]].skill&&i%3===0)});
+      hits+=result.hp[0]<100;head+=result.replay.events.some(e=>e.kind==='head');damage+=100-result.hp[0];
+    }
+    if(level){
+      assert(hits>rows[level-1].hits);
+      assert(damage>rows[level-1].damage);
+    }
+    rows.push({level:level+1,hits,head,damage});
+  }
+  assert(rows[0].hits<300&&rows[4].hits>=480&&rows[4].head>=400);
+  t.diagnostic(JSON.stringify({seed,shotsPerDifficulty:500,rows}));
+});
 test('1000 seeded operations yield identical snapshots, effects and final terrain',t=>{
   const seed=0x3410a9,random=R.makeRandom(seed),samples=[],aiSamples=[];
   let maxBytes=0,maxSteps=0,shots=0,events=0;
@@ -232,6 +360,13 @@ test('real SDK with simulated two-client Lobby, watch, late replay, duplicates, 
   const replayMessage=peer.out.findLast(m=>m.t==='snapshot'&&JSON.stringify(m).includes('"flight":{'));
   w.jump(host.state.data.deadline);host.tick();drain();
   assert.equal(host.state.data.phase,'aim');assert.equal(peer.guest.state.data.turn,1);
+  const after=pair(w,host,'只收结算的观众');
+  all.push(after);drain();
+  assert.equal(after.guest.state.data.flight,null);
+  assert.deepEqual(plain(after.guest.state.data.recent),plain(flight));
+  const replay=Replay.create();
+  replay.accept(after.guest.state.data,true);
+  assert.equal(replay.shot().round,1);
   assert(replayMessage);
   const latest=peer.guest.state;
   peer.guest.receive(peer.guestLink,plain(replayMessage));
@@ -257,6 +392,9 @@ test('real SDK with simulated two-client Lobby, watch, late replay, duplicates, 
 });
 test('reproducible single HTML differs from Copy Clarity only by branding and extension',()=>{
   const built=B.render(),base=fs.readFileSync(B.base,'utf8'),release=fs.readFileSync(B.release,'utf8');
+  const historical=fs.readFileSync(require('node:path').join(__dirname,'../client/Blackmi_OS_V3.4.1_Archers.html'));
+  assert.equal(require('node:crypto').createHash('sha256').update(historical).digest('hex'),
+    '847390e1030a41514daf77c28386a5da6f5e34c86d50dcb928fc49f0ef0eedf6');
   assert.equal(built,release);
   assert.equal(release.replace(B.extension(),'').replace(B.newVersion,B.oldVersion).replace(B.newEdition,B.oldEdition),base);
   assert(Buffer.byteLength(release)<=800*1024);assert(Buffer.byteLength(B.extension())<=110*1024);

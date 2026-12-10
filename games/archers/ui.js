@@ -1,18 +1,20 @@
 'use strict';
-(function(root,D,P,R,Renderer){
+(function(root,D,P,R,Replay,Renderer){
   const {ROLES,MAPS,LEVELS}=D;
   const q=(el,id)=>el.querySelector('[data-arch="'+id+'"]');
   const set=(el,text)=>{if(el.textContent!==text)el.textContent=text;};
   const button=(id,label,cls='')=>'<button type="button" data-arch="'+id+'" class="'+cls+'">'+label+'</button>';
   const options=(arr,fn)=>arr.map((v,i)=>'<option value="'+i+'">'+fn(v)+'</option>').join('');
   const partName={head:'爆头',body:'命中身体',leg:'命中腿部',blast:'爆炸',miss:'未命中',limit:'弹道到期'};
-  function sample(track,t){
+  function sample(track,t,out){
     let lo=0,hi=track.length-1;
     while(hi-lo>1){const mid=(lo+hi)>>1;if(track[mid][0]<t)lo=mid;else hi=mid;}
     const a=track[lo],b=track[hi],f=a===b?0:P.clamp((t-a[0])/(b[0]-a[0]),0,1);
-    return {x:a[1]+(b[1]-a[1])*f,y:a[2]+(b[2]-a[2])*f,
-      offY:(a[3]||0)+((b[3]||0)-(a[3]||0))*f,tilt:(a[4]||0)+((b[4]||0)-(a[4]||0))*f,
-      vx:b[1]-a[1],vy:b[2]-a[2]};
+    out.x=a[1]+(b[1]-a[1])*f;out.y=a[2]+(b[2]-a[2])*f;
+    out.offY=(a[3]||0)+((b[3]||0)-(a[3]||0))*f;
+    out.tilt=(a[4]||0)+((b[4]||0)-(a[4]||0))*f;
+    out.vx=b[1]-a[1];out.vy=b[2]-a[2];
+    return out;
   }
   function createAudio(){
     let audio=null,live=new Set();
@@ -48,27 +50,38 @@
       '<div class="arch-roles">'+ROLES.map((r,i)=>'<button type="button" class="arch-role" data-role="'+i+'"><i style="background:'+r.color+
       '"></i><strong>'+r.name+'</strong><small>'+r.passive+'</small></button>').join('')+'</div>'+
       '<div class="arch-actions">'+button('ready','确认角色','arch-primary')+'</div></div>'+
-      '<div class="arch-result" data-arch="result" hidden><b data-arch="result-title"></b>'+
+      '<div class="arch-result" data-arch="result" hidden><b data-arch="result-title"></b><div class="arch-stats" data-arch="stats"></div>'+
       '<div class="arch-actions">'+button('again','再开一局','arch-primary')+button('next','下一关','arch-primary')+
       button('return','退出对局')+'</div></div></div>'+
       '<div class="arch-bar" data-arch="bar" hidden>'+button('back','← 移动')+button('forward','移动 →')+
       button('skill','技能')+'<label>角度 <input aria-label="发射角度" data-arch="angle" type="number" min="-14" max="84" value="46"></label>'+
       '<label>力度 <input aria-label="发射力度" data-arch="power" type="number" min="0" max="100" value="80"></label>'+
-      button('fire','发射','arch-primary')+button('quality','帧率 60')+button('quit','退出')+'</div></div>';
-    const ui=id=>q(container,id),cv=container.querySelector('canvas'),stage=cv.parentElement;
+      button('fire','发射','arch-primary')+button('quality','帧率 30')+button('focus','沉浸')+button('quit','退出')+'</div></div>';
+    const nodes=Object.create(null);
+    container.querySelectorAll('[data-arch]').forEach(el=>{nodes[el.dataset.arch]=el;});
+    const ui=id=>nodes[id],cv=container.querySelector('canvas'),stage=cv.parentElement,win=container.closest('.window');
     const health=container.querySelectorAll('progress'),roleButtons=container.querySelectorAll('[data-role]');
-    const renderer=Renderer.create(cv),audio=createAudio();
-    let s=null,received=0,serverAt=0,flightStart=null,eventIndex=0,displayHp=[100,100],lastMatch='',lastPhase='';
-    let aim=null,drag=null,normal=true,nextPanel=0,drawDt=0,flash='',fast=null,needsFit=true;
+    const renderer=Renderer.create(cv),audio=createAudio(),replay=Replay.create();
+    const displayHp=[100,100],players=[{},{}],projectiles=[];
+    const scene={players,projectiles,turn:0,winner:-1,wind:0,landing:null};
+    const pBuffer=[{},{}].map(p=>Object.assign(p,{trail:Array.from({length:6},()=>({}))}));
+    const bodySample={};
+    let s=null,received=0,serverAt=0,showing=0,groundVersion=-1,sceneDirty=true,lastMatch='',lastPhase='';
+    let aim=null,drag=null,normal=false,nextPanel=0,nextTick=0,drawDt=0,flash='',fast=null,needsFit=true;
+    let immersive=innerHeight<=450;
     function status(){return actions.status(s);}
-    function allowed(){return !!s&&status().canAct;}
+    function setImmersive(on){
+      if(win)win.classList.toggle('arch-immersive',on);
+      set(ui('focus'),on?'退出沉浸':'沉浸');ui('focus').setAttribute('aria-pressed',String(on));
+      needsFit=true;cancel();
+    }
     function selecting(){
       const st=status(),i=st.seat;
       return !!s&&s.data.phase==='select'&&st.canAct&&i>=0&&!s.data.ready[i];
     }
     function aiming(){
       const st=status();
-      return !!s&&s.data.phase==='aim'&&st.canAct&&st.seat===s.data.turn;
+      return !!s&&!replay.shot()&&s.data.phase==='aim'&&st.canAct&&st.seat===s.data.turn;
     }
     function send(kind,extra){
       if(!s||!(kind==='ready'||kind==='role'?selecting():aiming()))return false;
@@ -84,7 +97,8 @@
     }
     function stopVisuals(){cancel();audio.pause();needsFit=true;drawDt=0;}
     function reset(){
-      s=null;lastMatch='';lastPhase='';flightStart=null;fast=null;flash='';
+      s=null;lastMatch='';lastPhase='';showing=0;groundVersion=-1;fast=null;flash='';
+      replay.reset();setImmersive(false);
       stopVisuals();renderer.dispose();
     }
     function render(v,reanchor=false){
@@ -94,7 +108,10 @@
         serverAt=d.serverTime;received=now;
       }else if(d.serverTime>serverAt+now-received){serverAt=d.serverTime;received=now;}
       s=v;lastMatch=v.id;
-      if(newMatch){stopVisuals();renderer.dispose();flash='';fast=null;}
+      if(newMatch){
+        stopVisuals();renderer.dispose();replay.reset();showing=0;groundVersion=-1;
+        flash='';fast=null;setImmersive(immersive);
+      }
       if(newMatch||lastPhase!==d.phase||old&&old.data.round!==d.round){
         cancel();fast=null;flash='';
         if(d.phase==='end'&&old&&old.data.phase!=='end')audio.play(988,.25,'triangle');
@@ -102,16 +119,10 @@
           audio.play(d.flight.skill?900:560,.12,d.flight.skill?'triangle':'square');
       }
       lastPhase=d.phase;
-      if(d.flight&&d.flight.started!==flightStart){
-        flightStart=d.flight.started;eventIndex=0;displayHp=d.hp.slice();renderer.terrain(d.map,d.ground);
-        if(!old||newMatch)renderer.resetCamera(d.bodies[d.flight.owner][0]);
-      }else if(!d.flight){
-        displayHp=d.hp.slice();
-        if(newMatch||!old||old.data.flight||old.data.groundVersion!==d.groundVersion)renderer.terrain(d.map,d.ground);
-        if(newMatch)renderer.resetCamera(640);
-      }
-      if(v.phase==='aborted'){cancel();audio.pause();}
-      needsFit=true;renderer.invalidate();panel(now);
+      if(v.phase==='aborted'){replay.reset();cancel();audio.pause();}
+      else replay.accept(d,newMatch);
+      if(newMatch)renderer.resetCamera(d.bodies.length?d.bodies[d.turn][0]:640);
+      sceneDirty=true;needsFit=true;renderer.invalidate();panel(now);
     }
     function lastResult(event){
       if(!event)return '';
@@ -120,9 +131,12 @@
     }
     function panel(now){
       if(!s)return;
-      const d=s.data,st=status(),ended=s.phase==='end'||s.phase==='aborted'||d.phase==='end';
+      const d=s.data,st=status(),shot=replay.shot();
+      const ended=!shot&&(s.phase==='end'||s.phase==='aborted'||d.phase==='end');
       const choosing=!ended&&d.phase==='select',control=!ended&&!choosing;
-      const seconds=Math.max(0,Math.ceil((d.deadline-serverAt-Math.max(0,now-received))/1000));
+      const wall=serverAt+Math.max(0,now-received);
+      const seconds=Math.max(0,Math.ceil((d.deadline-wall)/1000));
+      const matchSec=Math.max(0,Math.ceil((d.matchDeadline-wall)/1000));
       const side=st.seat,role=ROLES[d.roles[d.turn]];
       ui('choose').hidden=!choosing;
       ui('result').hidden=!ended;
@@ -130,12 +144,14 @@
       set(ui('left'),actions.playerName(s,0)+' · '+ROLES[d.roles[0]].name);
       set(ui('right'),actions.playerName(s,1)+' · '+ROLES[d.roles[1]].name);
       health[0].value=displayHp[0];health[1].value=displayHp[1];
-      set(ui('stage'),MAPS[d.map].name+' · '+(choosing?'选角':ended?'已结束':'第 '+d.round+' 回合')+
-        (choosing||d.phase==='aim'&&!ended?' · '+seconds+'s':'')+' · 风 '+(d.wind>=0?'→':'←')+Math.round(Math.abs(d.wind)*100));
+      set(ui('stage'),MAPS[d.map].name+' · '+(choosing?'选角':ended?'已结束':'第 '+(shot?shot.round:d.round)+' 回合')+
+        (choosing||d.phase==='aim'&&!ended&&!shot?' · '+seconds+'s':'')+
+        (control?' · 余 '+Math.floor(matchSec/60)+':'+String(matchSec%60).padStart(2,'0'):''));
       set(ui('hint'),drag&&aim?Math.round(aim.angle*180/Math.PI)+'° · '+Math.round(aim.power*100)+'%':flash||(choosing?(side<0?'正在观战':'双方确认后开战'):
-        d.phase==='flight'?(d.timeout?'超时自动发射':'弹道播放中'):
-        d.phase==='aim'?(aiming()?[lastResult(d.last),'反向拖动 · 走位 '+Math.round(d.moves)].filter(Boolean).join(' · '):
-          actions.playerName(s,d.turn)+' 瞄准中'):lastResult(d.last)));
+        shot?(shot.automatic?'超时自动发射':scene.landing?'受击结算中':'弹道播放中'):
+        ended?lastResult(d.last):
+        (aiming()?[lastResult(d.last),'反向拖动 · 走位 '+Math.round(d.moves),d.idle[d.turn]?'连续超时 '+d.idle[d.turn]+'/3':''].filter(Boolean).join(' · '):
+          actions.playerName(s,d.turn)+' 瞄准中')+' · 风 '+(d.wind>=0?'→':'←')+Math.round(Math.abs(d.wind)*100)));
       if(choosing){
         const can=selecting();
         set(ui('choose-title'),side<0?'观战 · 双方选择角色':can?actions.playerName(s,side)+' 选择角色':'已确认 · 等待另一方');
@@ -156,57 +172,81 @@
         set(skill,role.skill?role.skill.name+' '+d.skills[d.turn]:'');
       }
       if(ended){
-        set(ui('result-title'),s.phase==='aborted'?'对局已中止':actions.playerName(s,d.winner)+' 获胜');
+        let result=s.phase==='aborted'?'连接中断 · 对局中止':d.winner<0?'平局':actions.playerName(s,d.winner)+' 获胜';
+        if(d.endReason==='idle')result+=' · 对手连续超时';
+        if(d.endReason==='time')result+=' · 总时限结算';
+        if(d.mode==='challenge'&&d.winner===0&&d.level===LEVELS.length-1)result='五关挑战完成';
+        set(ui('result-title'),result);
+        set(ui('stats'),'共 '+d.round+' 回合 · '+d.stats.map((z,i)=>actions.playerName(s,i)+' '+(z.shots?Math.round(z.hits*100/z.shots):0)+
+          '%（'+z.hits+'/'+z.shots+'） · 最高单发 '+z.maxDamage+' · 连击 '+z.combo+' / 最高 '+z.bestCombo).join('　|　'));
         ui('again').hidden=!actions.canRestart();
         ui('next').hidden=!(d.mode==='challenge'&&d.winner===0&&d.level<LEVELS.length-1);
-        if(d.mode==='challenge'&&d.winner===0&&d.level===LEVELS.length-1)set(ui('result-title'),'五关挑战完成');
       }
     }
-    function visualScene(now){
-      const d=s.data,aborted=s.phase==='aborted';
-      const bodies=(d.bodies.length?d.bodies:[[640,538],[2960,588]]).map(([x,y],i)=>({x,footY:y,offY:0,tilt:0,roleIdx:d.roles[i]}));
-      const t=d.flight,projectiles=[];
-      if(!t||aborted)return {players:bodies,projectiles,turn:d.turn,winner:d.winner,wind:d.wind};
-      const age=Math.max(0,serverAt-t.started+now-received);
-      let logical=age;
-      if(t.slowAt!==null){
-        const at=t.slowAt*1000/120;
-        logical-=P.clamp(age-at,0,250)*.72;
+    function resetPlayers(positions,roles){
+      for(let i=0;i<2;i++){
+        const a=players[i],at=positions[i];
+        a.x=at?at[0]:i===0?640:2960;a.footY=at?at[1]:i===0?538:588;
+        a.offY=a.tilt=0;a.roleIdx=roles[i];
       }
-      const frame=P.clamp(logical*.12,0,t.ticks);
-      while(eventIndex<t.events.length&&t.events[eventIndex].step<=frame){
-        const e=t.events[eventIndex++];
-        if(e.patch)renderer.changeTerrain(e.patch);
-        if(typeof e.target==='number')displayHp[e.target]=e.hp;
-        if(frame-e.step<24){renderer.effect(e,normal);
-          if(e.kind==='blast')audio.play(110,.26,'sawtooth');
-          else if(e.damage)audio.play(e.kind==='head'?660:300,.14,'triangle');
+    }
+    function applyEvent(e){
+      if(e.patch)renderer.changeTerrain(e.patch);
+      if(typeof e.target==='number')displayHp[e.target]=e.hp;
+      if(Number.isFinite(e.x)&&(!scene.landing||e.damage||scene.landing.target===undefined))scene.landing=e;
+      renderer.effect(e,normal);
+      if(e.kind==='blast')audio.play(110,.26,'sawtooth');
+      else if(e.damage)audio.play(e.kind==='head'?660:300,.14,'triangle');
+    }
+    function visualScene(dt){
+      const d=s.data,t=replay.shot();
+      if(!t){
+        if(sceneDirty||showing){
+          if(showing||groundVersion!==d.groundVersion){
+            renderer.terrain(d.map,d.ground);groundVersion=d.groundVersion;
+          }
+          showing=0;scene.landing=null;projectiles.length=0;
+          resetPlayers(d.bodies,d.roles);scene.turn=d.turn;scene.winner=d.winner;scene.wind=d.wind;
+          displayHp[0]=d.hp[0];displayHp[1]=d.hp[1];sceneDirty=false;
         }
+        return;
       }
-      const track=t.bodyTrack;
+      if(showing!==t.round){
+        showing=t.round;scene.landing=null;scene.turn=t.owner;scene.winner=-1;scene.wind=t.before.wind;
+        renderer.terrain(d.map,t.before.ground);
+        displayHp[0]=t.before.hp[0];displayHp[1]=t.before.hp[1];
+        resetPlayers(t.before.bodies,d.roles);
+        audio.play(t.skill?900:560,.12,t.skill?'triangle':'square');
+      }
+      const frame=replay.advance(dt,d,applyEvent),track=t.bodyTrack;
       if(track.length&&frame>=track[0][0]){
-        const b=sample(track,frame),target=bodies[1-t.owner];
+        const b=sample(track,frame,bodySample),target=players[1-t.owner];
         target.x=b.x;target.footY=b.y;target.offY=b.offY;target.tilt=b.tilt;
       }
       const weapon=ROLES[d.roles[t.owner]].weapon;
+      projectiles.length=0;
       for(const path of t.tracks){
         if(frame>=path[path.length-1][0])continue;
-        const p=sample(path,frame),trail=[];
-        for(let i=5;i>0;i--)trail.push(sample(path,Math.max(0,frame-i*3)));
-        trail.push(p);projectiles.push({...p,trail,weapon,life:frame/120,spin:frame/7.5});
+        const p=sample(path,frame,pBuffer[projectiles.length]);
+        for(let i=0;i<6;i++)sample(path,Math.max(0,frame-(5-i)*3),p.trail[i]);
+        p.weapon=weapon;p.life=frame/120;p.spin=frame/7.5;
+        projectiles.push(p);
       }
-      return {players:bodies,projectiles,turn:t.owner,winner:-1,wind:d.wind};
     }
     function frame(now,dt){
       if(!ctx.isActive()||container.hidden)return;
-      if(actions.tick)actions.tick();
+      if(actions.tick&&now>=nextTick){nextTick=now+100;actions.tick();}
       if(!s)return;
-      if(needsFit){needsFit=false;renderer.resize();}
       drawDt+=dt;
-      if(normal||drawDt>=29){
-        const d=s.data,scene=visualScene(now);
-        const total=Math.min(.1,drawDt*.001);drawDt=0;
-        renderer.draw(scene,total,drag?aim:null,d.phase==='flight'&&s.phase!=='aborted');
+      if(normal||drawDt>=29||needsFit){
+        const elapsed=drawDt;drawDt=0;
+        if(needsFit){needsFit=false;renderer.resize();}
+        visualScene(elapsed);
+        renderer.draw(scene,Math.min(.06,elapsed*.001),drag?aim:null,!!replay.shot());
+        if(replay.complete(s.data)){
+          if(s.data.winner>=0)audio.play(988,.25,'triangle');
+          nextPanel=0;renderer.invalidate();
+        }
       }
       if(now>=nextPanel){nextPanel=now+125;panel(now);}
     }
@@ -258,6 +298,7 @@
           send('shoot',{angle,power,skill:fast===d.round});
         else{flash='请输入有效角度和力度';panel(performance.now());}
       }else if(id==='quality'){normal=!normal;set(ui('quality'),normal?'帧率 60':'帧率 30');}
+      else if(id==='focus'){immersive=!immersive;setImmersive(immersive);}
       else if(id==='quit'||id==='return')actions.exit();
       else if(id==='again'&&actions.canRestart())actions.restart(false);
       else if(id==='next')actions.restart(true);
@@ -309,18 +350,18 @@
       button('online','局域网对战')+'</div></div><div data-arch="board" class="arch-local-board" hidden></div></div>';
     const menu=q(ctx.root,'menu'),boardEl=q(ctx.root,'board'),levelSelect=q(ctx.root,'level');
     const players=['left','right'];
-    let match=null,mode='local',level=0,serial=0,winner=null,pauseAt=null,pausedTotal=0,lastMap=-1;
+    let match=null,mode='local',level=0,serial=0,finished=false,pauseAt=null,pausedTotal=0,lastMap=-1;
     function now(){return (pauseAt===null?Date.now():pauseAt)-pausedTotal;}
     function redraw(reanchor=false){
       const d=match.publicFor();
-      board.render({id:'local-'+serial,data:d,players,phase:winner===null?'play':'end'},reanchor);
+      board.render({id:'local-'+serial,data:d,players,phase:finished?'end':'play'},reanchor);
     }
     function start(nextMode,nextLevel){
-      mode=nextMode;level=nextLevel;serial++;winner=null;pausedTotal=0;pauseAt=null;
+      mode=nextMode;level=nextLevel;serial++;finished=false;pausedTotal=0;pauseAt=null;
       let chosen=root.crypto.getRandomValues(new Uint32Array(1))[0]%MAPS.length;
       if(chosen===lastMap)chosen=(chosen+1)%MAPS.length;
       lastMap=chosen;
-      match=R.createMatch({players,finish:id=>{winner=id;}},{mode,level,clock:now,mapIndex:chosen});
+      match=R.createMatch({players,finish:()=>{finished=true;}},{mode,level,clock:now,mapIndex:chosen});
       menu.hidden=true;boardEl.hidden=false;redraw();
     }
     function exit(){match=null;board.reset();boardEl.hidden=true;menu.hidden=false;}
@@ -329,7 +370,7 @@
         if(!s||!match)return {seat:-1,canAct:false};
         const d=s.data;
         const seat=mode==='challenge'?0:d.phase==='select'?d.ready.findIndex(r=>!r):d.turn;
-        return {seat,canAct:ctx.isActive()&&winner===null};
+        return {seat,canAct:ctx.isActive()&&!finished};
       },
       playerName:(_,i)=>i===0?'玩家 1':mode==='challenge'?'电脑':'玩家 2',
       submit:(s,a,i)=>{
@@ -338,7 +379,7 @@
         redraw();return true;
       },
       canRestart:()=>true,exit,restart:next=>start(mode,level+(next?1:0)),
-      tick:()=>{if(match&&winner===null&&match.tick(now()))redraw();}
+      tick:()=>{if(match&&!finished&&match.tick(now()))redraw();}
     });
     ctx.listen(menu,'click',e=>{
       const b=e.target.closest('button');
@@ -353,4 +394,4 @@
     };
   }
   root.ArcherController=Object.freeze({mountOnline,mountOffline,acceptView});
-})(globalThis,globalThis.ArcherData,globalThis.ArcherPhysics,globalThis.ArcherRules,globalThis.ArcherRenderer);
+})(globalThis,globalThis.ArcherData,globalThis.ArcherPhysics,globalThis.ArcherRules,globalThis.ArcherReplay,globalThis.ArcherRenderer);

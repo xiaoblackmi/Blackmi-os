@@ -44,11 +44,11 @@
 
 **iPad 下载提示：** 优先下载 ZIP 并在「文件」App 解压；Raw 链接可能显示为纯文本。解压后进入 `client`，找到 `Blackmi_OS_V3.4_AI_Arena_RC2.html`。
 
-## V3.4.1 · 弓箭手们候选
+## V3.4.1 · 弓箭手们 RC2 候选
 
 源于 V3.4 RC2 文案说明版。候选游戏中心共 16 款。弓箭手们支持同网双人对阵和大厅观战，另有本地双人及五关人机。打开「游戏中心 → 弓箭手们」，联机沿用原大厅，离线点击「本地模式」。真实 C6/WPS 待验收。
 
-[候选单 HTML](client/Blackmi_OS_V3.4.1_Archers.html) · [玩法与构建](games/archers/README.md) · [测试与性能](TESTING.md#v341-archers-候选)
+[RC2 单 HTML](client/Blackmi_OS_V3.4.1_Archers_RC2.html) · [RC1 历史构建](client/Blackmi_OS_V3.4.1_Archers.html) · [玩法与构建](games/archers/README.md) · [测试与性能](TESTING.md#v341-archers-rc2)
 
 ## 历史版本 · V3.2.1 Kingdoms Reborn
 

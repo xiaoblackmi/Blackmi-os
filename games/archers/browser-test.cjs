@@ -99,21 +99,29 @@ async function run(browser,url,width,height){
       for(let i=0;i<pixels.length;i+=4)if(pixels[i]===169&&pixels[i+1]===123&&pixels[i+2]===255)return true;
       return false;
     },{},canvas()); // Original 雷手 coat must be inside the short landscape viewport.
+    assert.equal(await page.$eval(control('quality'),el=>el.textContent),'帧率 30');
+    if(height===360){
+      assert(p.height>=160,JSON.stringify(p));
+      await tap(page,control('focus'));
+      await page.waitForFunction((sel,h)=>document.querySelector(sel).getBoundingClientRect().height<h,{},canvas(),p.height-15);
+      await tap(page,control('focus'));
+      await page.waitForFunction((sel,h)=>document.querySelector(sel).getBoundingClientRect().height>=h-1,{},canvas(),p.height);
+    }
     await tap(page,control('skill'));
     assert.equal(await page.$eval(control('skill'),el=>el.getAttribute('aria-pressed')),'true');
     await page.$eval(canvas(),cv=>archAudit.track(cv));
     await swipe(session,p,-1);
     await page.waitForFunction(sel=>document.querySelector(sel).textContent==='弹道播放中',{},control('hint'));
     await page.waitForFunction(sel=>document.querySelector(sel).textContent.includes('第 2 回合'),{},control('stage'));
-    const perf60=summarize(await page.evaluate(()=>archAudit.get()));
-    assert(perf60.frames>10);
+    const perf30=summarize(await page.evaluate(()=>archAudit.get()));
+    assert(perf30.frames>5);
     assert.equal(await page.$eval(control('skill'),el=>el.hidden),true,'Gold has no skill');
     await tap(page,control('quality'));
     await page.$eval(canvas(),cv=>archAudit.track(cv));
     await swipe(session,await point(page,canvas()),1);
     await page.waitForFunction(sel=>document.querySelector(sel).textContent.includes('第 3 回合'),{},control('stage'));
-    const perf30=summarize(await page.evaluate(()=>archAudit.get()));
-    assert(perf30.frames>5);
+    const perf60=summarize(await page.evaluate(()=>archAudit.get()));
+    assert(perf60.frames>10);
     await page.setViewport({width:width-26,height:height-13,deviceScaleFactor:2,isLandscape:true,hasTouch:true});
     await page.waitForFunction((sel,prev)=>Math.abs(document.querySelector(sel).width-prev)>3,{},canvas(),p.backing[0]);
     const resized=await point(page,canvas());
@@ -158,23 +166,34 @@ async function run(browser,url,width,height){
     await confirm(page,scope,3);
     await page.evaluate(()=>archFixture.action('peer',{round:0,nonce:1,kind:'ready'}));
     await tap(page,control('skill','archers'));
+    await page.$eval(control('power','archers'),el=>{el.value='61';});
     await tap(page,control('fire','archers'));
     await page.waitForFunction(()=>archFixture.state.data.phase==='flight');
     await page.evaluate(()=>archMinimize('archers'));
     await page.waitForFunction(()=>archFixture.state.data.round===2);
     await page.evaluate(()=>BlackmiApps.launch('archers'));
+    await page.waitForFunction(sel=>document.querySelector(sel).textContent.includes('第 1 回合'),{},control('stage','archers'));
+    assert.equal(await page.$eval(control('fire','archers'),el=>el.disabled),true);
     await page.waitForFunction(sel=>document.querySelector(sel).textContent.includes('第 2 回合'),{},control('stage','archers'));
     const placement=await page.$eval(canvas('archers'),cv=>{
       const r=cv.getBoundingClientRect(),stage=cv.parentElement.getBoundingClientRect();
       return {width:r.width,height:r.height,within:r.bottom<=stage.bottom+1&&r.right<=innerWidth};
     });
-    assert(placement.width>350&&placement.height>=85&&placement.within,JSON.stringify(placement));
+    assert(placement.width>350&&placement.height>=(height===360?140:85)&&placement.within,JSON.stringify(placement));
+    await page.evaluate(()=>{
+      const read=Date.now;
+      const matchEnd=archFixture.state.data.matchDeadline;
+      try{Date.now=()=>matchEnd;archFixture.tick();}finally{Date.now=read;}
+    });
+    await page.waitForSelector(control('result','archers'),{visible:true});
+    assert.match(await page.$eval(control('result-title','archers'),el=>el.textContent),/总时限结算/);
+    assert.match(await page.$eval(control('stats','archers'),el=>el.textContent),/共 2 回合.*房主.*\/[1-9].*最高单发.*连击/);
     await page.evaluate(()=>{archFixture.end();BlackmiApps.close('archers');});
     assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
     const diagnostics=await page.evaluate(()=>BlackmiApps.diagnostics());
     assert.deepEqual(diagnostics.filter(d=>d.app==='archers'||d.app==='archers-local'),[]);
     console.log(JSON.stringify({width,height,dpr:2,backing:p.backing,placement,cycles:20,
-      pointer:'CDP touch',hostProgressWhileMinimized:true,visibilityLifecycle:true,external:external.length,errors:errors.length,perf60,perf30}));
+      pointer:'CDP touch',hostProgressWhileMinimized:true,resumedBeforeAdvance:true,visibilityLifecycle:true,external:external.length,errors:errors.length,perf60,perf30}));
   }finally{if(!page.isClosed())await page.close().catch(()=>{});}
 }
 (async()=>{

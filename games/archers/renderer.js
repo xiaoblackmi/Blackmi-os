@@ -1,5 +1,5 @@
 'use strict';
-(function(root,D,P){
+(function(root,D,P,Replay){
   const {MAPS,ROLES,CELE,WORLD:WORLD_W,HEIGHT:H,SCALE:CHAR_SCALE}=D;
   const {clamp}=P;
   const W=1280, TILE=600, CACHE_SCALE=.45;
@@ -7,7 +7,11 @@
   function create(cv){
     let ctx=cv.getContext('2d'),camera=0,cameraY=null,zoom=1,width=0,height=0,visible=W;
     let mapIndex=-1,MAP,GROUND,sky,city,tiles=[],cityBack=[],cityFront=[],trees=[],clouds=[],stars=[];
-    let particles=[],floaters=[],clock=0,shake=0,dirty=true,winAt=0;
+    let particles=[],floaters=[],clock=0,shake=0,dirty=true,winAt=0,dirtyTiles=0;
+    const tileCount=WORLD_W/TILE,allTiles=(1<<tileCount)-1;
+    const cast=[{},{}],cele=[{dur:2,t:0},{dur:2,t:0}],defeat=[{t:0},{t:0}];
+    const tileTrees=Array.from({length:tileCount},()=>[]);
+    const dashGuide=[8,10],noDash=[];
     const state={aim:null};
     function groundY(x){return P.groundY(GROUND,x);}
 function rr(x,y,w,h,r){
@@ -681,24 +685,29 @@ function drawFloaters(){
   ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
 }
-    function surface(w,h,draw){
-      const cv2=document.createElement('canvas');
-      cv2.width=Math.ceil(w*CACHE_SCALE);cv2.height=Math.ceil(h*CACHE_SCALE);
+    function surface(w,h){
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.ceil(w*CACHE_SCALE);canvas.height=Math.ceil(h*CACHE_SCALE);
+      return canvas;
+    }
+    function paintSurface(canvas,draw){
       const previous=ctx;
-      ctx=cv2.getContext('2d');ctx.scale(CACHE_SCALE,CACHE_SCALE);
+      ctx=canvas.getContext('2d');
+      ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);
+      ctx.setTransform(CACHE_SCALE,0,0,CACHE_SCALE,0,0);
       try{draw();}finally{ctx=previous;}
-      return cv2;
     }
     function drawTile(index){
       const lo=index*TILE;
-      if(tiles[index])tiles[index].width=tiles[index].height=1;
-      tiles[index]=surface(TILE,H+80,()=>{
+      if(!tiles[index])tiles[index]=surface(TILE,H+80);
+      paintSurface(tiles[index],()=>{
         ctx.translate(-lo,0);
         const gradient=ctx.createLinearGradient(0,440,0,H);
         MAP.groundGrad.forEach((c,i)=>gradient.addColorStop(i/2,c));
-        const points=[[lo,groundY(lo)],...GROUND.filter(p=>p[0]>lo&&p[0]<lo+TILE),[lo+TILE,groundY(lo+TILE)]];
         function edge(){
-          ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);points.slice(1).forEach(p=>ctx.lineTo(p[0],p[1]));
+          ctx.beginPath();ctx.moveTo(lo,groundY(lo));
+          for(const [x,y] of GROUND)if(x>lo&&x<lo+TILE)ctx.lineTo(x,y);
+          ctx.lineTo(lo+TILE,groundY(lo+TILE));
         }
         edge();ctx.lineTo(lo+TILE,H+80);ctx.lineTo(lo,H+80);ctx.closePath();
         ctx.fillStyle=gradient;ctx.fill();
@@ -711,13 +720,13 @@ function drawFloaters(){
         }
         ctx.stroke();
         const all=trees;
-        trees=all.filter(t=>t.x>=lo+50&&t.x<lo+TILE-50);
+        trees=tileTrees[index];
         drawTrees();trees=all;
       });
     }
     function clear(){
       for(const buffer of tiles.concat([sky,city]))if(buffer)buffer.width=buffer.height=1;
-      tiles=[];sky=city=null;mapIndex=-1;GROUND=null;
+      tiles=[];sky=city=null;mapIndex=-1;GROUND=null;dirtyTiles=0;
       particles=[];floaters=[];shake=0;winAt=0;dirty=true;
     }
     function terrain(index,heightMap){
@@ -725,9 +734,13 @@ function drawFloaters(){
         clear();mapIndex=index;MAP=MAPS[index];clock=0;
         GROUND=MAP.ground.map((p,i)=>[p[0],heightMap[i]]);
         buildScenery();
-        sky=surface(W,H,()=>{drawSky();drawClouds(0);});
-        city=surface(WORLD_W,H,drawCity);
-        for(let i=0;i<WORLD_W/TILE;i++)drawTile(i);
+        tileTrees.forEach((group,i)=>{
+          group.length=0;
+          for(const t of trees)if(t.x>=i*TILE+50&&t.x<(i+1)*TILE-50)group.push(t);
+        });
+        sky=surface(W,H);paintSurface(sky,()=>{drawSky();drawClouds(0);});
+        city=surface(WORLD_W,H);paintSurface(city,drawCity);
+        dirtyTiles=allTiles;
       }else{
         const patch=[];
         heightMap.forEach((y,i)=>{if(y!==GROUND[i][1])patch.push([i,y]);});
@@ -737,14 +750,13 @@ function drawFloaters(){
     }
     function changeTerrain(patch){
       if(!patch.length)return;
-      const affected=new Set();
       for(const [i,y] of patch){
         if(y===GROUND[i][1])continue;
         GROUND[i][1]=y;
         const lo=GROUND[Math.max(0,i-1)][0],hi=GROUND[Math.min(GROUND.length-1,i+1)][0];
-        for(let k=Math.floor(lo/TILE);k<=Math.min(tiles.length-1,Math.floor(hi/TILE));k++)affected.add(k);
+        for(let k=Math.floor(lo/TILE);k<=Math.min(tileCount-1,Math.floor(hi/TILE));k++)dirtyTiles|=1<<k;
       }
-      affected.forEach(drawTile);dirty=true;
+      dirty=true;
     }
     function resize(){
       const rect=cv.getBoundingClientRect();
@@ -774,18 +786,18 @@ function drawFloaters(){
     }
     function guide(aim,a,wind){
       const w=a.wpn,[vx,vy]=P.velocity(aim.angle,aim.power,a.dir,w);
-      ctx.beginPath();ctx.moveTo(a.x,a.footY-P.AIM_OFFSET);ctx.setLineDash([8,10]);
+      ctx.beginPath();ctx.moveTo(a.x,a.footY-P.AIM_OFFSET);ctx.setLineDash(dashGuide);
       for(let i=1;i<=18;i++){
         const t=i/22,x=a.x+vx*t+wind*90*t*t,y=a.footY-P.AIM_OFFSET+vy*t+D.GRAVITY*w.grav*.5*t*t;
         if(y>=groundY(x)&&ROLES[a.roleIdx].pk!=='ghost')break;
         ctx.lineTo(x,y);
       }
-      ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=3.2;ctx.stroke();ctx.setLineDash([]);
+      ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=3.2;ctx.stroke();ctx.setLineDash(noDash);
     }
     function draw(scene,dt,aim,animate){
       if(!MAP||!width)return;
       const {players,projectiles,turn,winner,wind}=scene;
-      const focus=players[winner>=0?winner:turn],p=projectiles[0],aiming=!p;
+      const focus=players[winner>=0?winner:turn],p=Replay.cameraAnchor(scene),aiming=!p;
       const ideal=clamp((aiming?focus.x:p.x)-visible*.5,0,Math.max(0,WORLD_W-visible));
       const vHeight=height/zoom;
       const idealY=aiming?clamp(focus.footY-vHeight*.85,0,Math.max(0,H+80-vHeight)):
@@ -803,27 +815,42 @@ function drawFloaters(){
       }
       if(!dirty&&!animate&&!aim&&!particles.length&&!floaters.length&&!(winner>=0&&winAt<3.5))return;
       dirty=false;clock+=dt;shake=Math.max(0,shake-dt*70);
-      particles=particles.filter(p=>{p.life-=dt;p.vy+=dt*620;p.x+=p.vx*dt;p.y+=p.vy*dt;return p.life>0;});
-      floaters=floaters.filter(f=>{f.life-=dt;f.y-=dt*46;return f.life>0;});
+      let kept=0;
+      for(const p of particles){
+        p.life-=dt;
+        if(p.life<=0)continue;
+        p.vy+=dt*620;p.x+=p.vx*dt;p.y+=p.vy*dt;particles[kept++]=p;
+      }
+      particles.length=kept;kept=0;
+      for(const f of floaters){f.life-=dt;if(f.life>0){f.y-=dt*46;floaters[kept++]=f;}}
+      floaters.length=kept;
+      for(let i=0;i<tileCount;i++){
+        if((dirtyTiles&1<<i)&&i*TILE<camera+visible+4&&(i+1)*TILE>camera-4){
+          drawTile(i);dirtyTiles&=~(1<<i);
+        }
+      }
       ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,width,height);
       ctx.drawImage(sky,0,0,width,height);
       const sx=shake?(Math.random()-.5)*shake*zoom:0;
       ctx.setTransform(zoom,0,0,zoom,-camera*zoom+sx,-cameraY*zoom);
       ctx.drawImage(city,0,0,WORLD_W,H);
-      for(let i=0;i<tiles.length;i++)if(i*TILE<camera+visible+4&&(i+1)*TILE>camera-4)
+      for(let i=0;i<tileCount;i++)if(tiles[i]&&i*TILE<camera+visible+4&&(i+1)*TILE>camera-4)
         ctx.drawImage(tiles[i],i*TILE,0,TILE,H+80);
       state.aim=aim;
       for(let i=0;i<players.length;i++){
-        const a=players[i],r=ROLES[a.roleIdx];
-        const deco=winner<0?{}:winner===i?{cele:{t:winAt-.85,dur:2}}:{defeat:{t:winAt}};
-        if(deco.cele&&deco.cele.t<0)delete deco.cele;
-        drawArcher({...r,...a,...deco,dir:i===0?1:-1,wpn:r.weapon},winner<0&&i===turn);
+        const a=players[i],r=ROLES[a.roleIdx],figure=cast[i];
+        if(figure.roleIdx!==a.roleIdx)Object.assign(figure,r,{dir:i===0?1:-1,wpn:r.weapon});
+        Object.assign(figure,a);
+        cele[i].t=winAt-.85;defeat[i].t=winAt;
+        figure.cele=winner===i&&winAt>=.85?cele[i]:null;
+        figure.defeat=winner>=0&&winner!==i?defeat[i]:null;
+        drawArcher(figure,winner<0&&i===turn);
       }
-      if(aim){const a=players[turn];guide(aim,{...a,wpn:ROLES[a.roleIdx].weapon,dir:turn? -1:1},wind);}
-      projectiles.forEach(drawProjectile);drawParticles();drawFloaters();
+      if(aim)guide(aim,cast[turn],wind);
+      for(const shot of projectiles)drawProjectile(shot);drawParticles();drawFloaters();
     }
     function dispose(){clear();cv.width=cv.height=1;width=height=0;}
     return {terrain,changeTerrain,resize,draw,effect,point,dispose,invalidate(){dirty=true;},resetCamera(x){camera=clamp(x-visible*.5,0,Math.max(0,WORLD_W-visible));dirty=true;}};
   }
   root.ArcherRenderer=Object.freeze({create});
-})(globalThis,globalThis.ArcherData,globalThis.ArcherPhysics);
+})(globalThis,globalThis.ArcherData,globalThis.ArcherPhysics,globalThis.ArcherReplay);
