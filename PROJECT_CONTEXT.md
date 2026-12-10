@@ -50,3 +50,8 @@ PR #4 的策略复审候选从已审查的 `7c4756462aa872179e5ceace9655d2613434
 ## 2026-11-28 main 发布交接
 
 PR #2（SDK）、#3（三国 RC2）、#4（AI Arena RC2）依次合入 main，最新下载已指向 RC2，未改动客户端字节。合并提交依次为 `a11bc911e82f509fdac1c24ae01b97d18bc0b153`、`4ba5b98240b69207d33f361af9e806e4d246d9e9`、`5ed722cc4e21d56727e0ea809c7edc5e71245cff`。独立 RC2 复审验证重构建、11项冻结区域、30局王国及32局五子棋（16013次策略决策）；开发者报告86/86测试及Chromium 80双视口通过。真实RTC仍止于ICE收集超时，C6/WPS单机、混桌及长时性能待验收。V3.5 Runtime SDK 为后续拟议方向，尚未启动。
+
+
+## 2026-12-10 V3.4.1 Archers 候选
+
+`feature/3.4.1-archers` 基于 `edition/v3.4-copy-clarity` 的 `8defd17682126c4709802d48820d7ebcf99a79bb`，输入 HTML blob `081d2ba95063100461e47a7426a02d813b6359aa`。追加 SDK 游戏模块及本地模式，生成 [第 16 款游戏候选](client/Blackmi_OS_V3.4.1_Archers.html)。继续沿用现有大厅及协议。C6/WPS 跨设备、音效、30/60 FPS 和长时稳定性待验收。[测试报告](TESTING.md#v341-archers-候选)
