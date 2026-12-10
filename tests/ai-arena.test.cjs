@@ -544,8 +544,13 @@ test('candidate is deterministic and transport, pairing, chat and AIGC remain ex
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   assert(fs.readFileSync(build(path.join(dir,'built.html'))).equals(fs.readFileSync(release)),'candidate differs from a clean build');
   const before=gameScript(base),after=gameScript(release),historical=gameScript(rc1);
-  const frozen=spawnSync('git',['diff','--exit-code','7c4756462aa872179e5ceace9655d2613434f1a9','--',
-    'client',':(exclude)client/Blackmi_OS_V3.4_AI_Arena_RC2.html','sdk/blackmi-sdk.d.ts','sdk/bundle.cjs',
+  const baseline='7c4756462aa872179e5ceace9655d2613434f1a9';
+  const cwd=path.join(__dirname,'..');
+  const tracked=spawnSync('git',['ls-tree','-r','--name-only',baseline,'--','client'],{cwd,encoding:'utf8'});
+  const history=(tracked.stdout||'').trim().split('\n').filter(Boolean);
+  // Later releases can add new clients, but every client present at the baseline stays frozen.
+  const frozen=spawnSync('git',['diff','--exit-code',baseline,'--',
+    ...history,':(exclude)client/Blackmi_OS_V3.4_AI_Arena_RC2.html','sdk/blackmi-sdk.d.ts','sdk/bundle.cjs',
     'sdk/bots/manager.js','sdk/bots/seats.js','sdk/bots/uno.js','sdk/bots/three-kingdoms.js','sdk/bots/holdem.js'],
     {cwd:path.join(__dirname,'..'),encoding:'utf8'});
   if(frozen.status!==128&&frozen.error?.code!=='ENOENT')assert.equal(frozen.status,0,frozen.stderr||frozen.stdout);

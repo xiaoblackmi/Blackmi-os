@@ -1,0 +1,61 @@
+.arch-local,.archers{height:100%;min-height:0;min-width:0;flex:1;color:#edf8f4;background:#142823;font:14px/1.25 system-ui,sans-serif}
+.arch-local{display:flex;flex-direction:column;padding:5px}
+.arch-local-board{display:flex;flex:1;min-height:0}
+.arch-local [hidden],.archers [hidden]{display:none!important}
+.arch-menu{margin:auto;max-width:465px;padding:12px 22px}
+.arch-menu h2{margin:0;font-size:24px}
+.arch-menu p{margin:6px 0 14px;color:#bad4cb}
+.arch-menu label{display:inline-block;margin-bottom:10px}
+.archers{display:flex;flex-direction:column;overflow:hidden;border-radius:8px}
+.arch-top{display:grid;grid-template-columns:minmax(110px,1fr) minmax(150px,1.3fr) minmax(110px,1fr);align-items:center;padding:4px 10px;flex:none}
+.arch-health,.arch-status{display:flex;flex-direction:column;min-width:0}
+.arch-health b,.arch-status span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.arch-health progress{width:100%;height:6px;margin-top:2px;appearance:none;border:0;background:#42574f;border-radius:3px}
+.arch-health progress::-webkit-progress-bar{background:#42574f;border-radius:3px}
+.arch-health progress::-webkit-progress-value{background:#76d5b2;border-radius:3px}
+.arch-right progress::-webkit-progress-value{background:#efb081}
+.arch-right{text-align:right}
+.arch-status{text-align:center;padding:0 5px}
+.arch-status span,.arch-pick span{color:#c1d8ce;font-size:11px}
+.arch-stage{min-height:45px;flex:1;position:relative;overflow:hidden;background:#111c29}
+.arch-stage canvas{display:block;position:absolute;top:0;right:0;bottom:0;left:0;width:100%!important;height:100%!important;border:0;padding:0;touch-action:none}
+.arch-pick,.arch-result{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;justify-content:center;align-items:center;
+  background:rgba(10,28,23,.75);padding:4px;overflow:auto}
+.arch-result{top:auto;right:0;bottom:0;left:0;background:rgba(10,28,23,.88);padding:5px}
+.arch-result b{font-size:16px;margin-bottom:3px}
+.arch-roles{display:flex;max-width:100%;justify-content:center;margin:4px 0}
+.arch-actions{display:flex;justify-content:center}
+.archers button,.arch-local button,.archers input,.arch-local select{font:inherit;color:#edf8f4;border:1px solid #58766a;border-radius:5px;background:#243e35;min-height:32px;padding:2px 8px}
+.archers button,.arch-local button{touch-action:manipulation}
+.archers button:disabled{opacity:.55}
+.archers button[aria-pressed="true"],.archers .arch-primary:not(:disabled),.arch-local .arch-primary{color:#10251e;background:#a9e7ca;border-color:#a9e7ca;font-weight:650}
+.archers .arch-role{display:flex;flex-direction:column;align-items:center;margin:0 2px;padding:2px 5px}
+.arch-role i{display:inline-block;height:6px;width:24px;border-radius:3px}
+.arch-role small{font-size:10px;white-space:nowrap}
+.arch-bar{display:flex;align-items:center;justify-content:center;overflow-x:auto;padding:3px 2px;flex:none;white-space:nowrap}
+.arch-bar button,.arch-bar label,.arch-actions button{margin:0 2px;flex:none}
+.arch-bar input{width:48px;padding:2px 3px}
+@media(max-height:410px){
+  .archers,.arch-local{font-size:12px}
+  .archers .arch-role small{display:none}
+}
+@media(max-width:570px){
+  .arch-top{grid-template-columns:minmax(68px,1fr) minmax(86px,1.35fr) minmax(68px,1fr);padding:2px 4px}
+  .arch-bar{justify-content:flex-start}.arch-roles .arch-role small{display:none}
+}
+.window.arch-immersive:not(.inactive):not(.min),
+body.lite .window.arch-immersive:not(.inactive):not(.min){
+  top:29px!important;right:4px!important;bottom:calc(4px + var(--bm-host-notice))!important;left:4px!important;
+  width:auto!important;height:auto!important;min-height:0!important;min-width:0!important;z-index:9001!important
+}
+body.bm-keyboard .window.arch-immersive:not(.inactive):not(.min){
+  bottom:var(--bm-keyboard-bottom)!important
+}
+.window.arch-immersive .gplay{padding:2px 3px}
+.window.arch-immersive .arch-local{padding:2px}
+.arch-stats{font-size:12px;text-align:center;margin:1px 0 4px}
+@media(max-height:450px){
+  .window.arch-immersive .arch-top{padding:2px 7px}
+  .window.arch-immersive .arch-bar{padding:2px}
+  .window.arch-immersive .arch-stage{min-height:64px}
+}
