@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta name="AIGC" content='{"Label":"1","ContentProducer":"001191340000711771143J00000","ProduceID":"f8eca2c9-1865-4d34-be42-29533b8cd061-cf7ec9f2","ReservedCode1":"","ContentPropagator":"001191340000711771143J00000","PropagateID":"f8eca2c9-1865-4d34-be42-29533b8cd061-cf7ec9f2","ReservedCode2":""}'><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="blackmi-version" content="3.4-classroom"><meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';img-src data:;connect-src 'none';base-uri 'none';form-action 'none'"><title>Blackmi OS · 课堂活动版</title><style>
+:root{color-scheme:light;--ink:#213449;--muted:#536b80;--accent:#2865b3;--paper:#f7fafc}*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,sans-serif;color:var(--ink);background:linear-gradient(135deg,#e7eff9,#d7e9e3);min-height:100vh;padding:8px 12px 48px}button,select,input{font:inherit}button,select{border:1px solid #cad6e3;border-radius:8px;padding:8px 12px;background:white;color:var(--ink);min-height:36px}button:disabled{opacity:.45}button.primary{background:var(--accent);color:white;border-color:var(--accent)}button:focus-visible{outline:2px solid #2865b3;outline-offset:2px}header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0 9px}header strong{font-size:16px}small,.muted{color:var(--muted)}main{max-width:1080px;margin:auto}.surface{background:rgba(255,255,255,.94);border:1px solid #cbd8e3;border-radius:15px;padding:12px;box-shadow:0 8px 24px #2134490e}.homegrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.tile{text-align:left;min-height:106px;display:flex;flex-direction:column;gap:4px}.tile b{font-size:15px}.tile .symbol{font-size:26px;color:var(--accent)}.toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:8px}.toolbar h2{font-size:17px;margin:0 auto 0 0}.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(160px,240px);gap:12px;align-items:start}.board{display:flex;justify-content:center;align-items:center;min-height:0}canvas{max-width:100%;display:block;touch-action:none}#gomoku-board{width:auto;height:min(58vh,460px);max-height:calc(100vh - 110px);aspect-ratio:1}#chess-board{height:min(58vh,490px);max-height:calc(100vh - 110px);aspect-ratio:9/10}.side{padding:10px;border:1px solid #dce4eb;border-radius:10px;background:#f7fafc}.side p{margin:6px 0}.row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.hand{display:flex;flex-wrap:wrap;gap:5px;max-height:140px;overflow:auto}.card{width:42px;min-height:53px;font-weight:bold;padding:4px;color:white;border:2px solid white;box-shadow:0 1px 4px #0002}.top{display:inline-flex;align-items:center;justify-content:center;width:58px;height:70px;border-radius:10px;color:white;font-size:21px;font-weight:bold}.palette button{width:42px;padding:5px;color:white}.drawbox{background:white;border:1px solid #cbd8e3;border-radius:8px;overflow:hidden}#drawing{width:100%;height:auto;max-height:52vh;aspect-ratio:2.5;object-fit:contain}.status{min-height:22px;font-weight:600}.notice{font-size:12px;margin-top:10px;color:var(--muted)}[hidden]{display:none!important}@media(max-width:650px){.homegrid{grid-template-columns:repeat(2,minmax(0,1fr))}.layout{grid-template-columns:1fr}.side{padding:6px}.hand{max-height:120px}}@media(max-height:420px){body{padding-top:3px}header{padding:2px 0 5px}.surface{padding:8px}.tile{min-height:85px}.tile .symbol{font-size:22px}.toolbar{margin-bottom:5px}.hand{max-height:95px}}
+</style></head><body><main><header><div><strong>Blackmi OS · Classroom</strong> <small id="subtitle"></small></div><button id="back" hidden>返回桌面</button></header><section id="app" class="surface"></section></main><script>
+const BlackmiArenaPolicies=(function(){
+'use strict';
+const ArenaBots={strategies:Object.create(null),observers:Object.create(null)};
+(function(api){
+  'use strict';
+  const size=15,area=size*size,center=112,axes=[[1,0],[0,1],[1,1],[1,-1]];
+  const lines=new Int16Array(area*36);
+  for(let id=0;id<area;id++)for(let axis=0;axis<axes.length;axis++){
+    const [dx,dy]=axes[axis],x=id%size,y=id/size|0,at=id*36+axis*9;
+    for(let n=-4;n<=4;n++){
+      const a=x+n*dx,b=y+n*dy;
+      lines[at+n+4]=a>=0&&a<size&&b>=0&&b<size?b*size+a:-1;
+    }
+  }
+  const counts=new Uint8Array(512),windowValues=[20000,750,56,8,1];
+  for(let i=1;i<counts.length;i++)counts[i]=counts[i>>1]+(i&1);
+  function winsAt(board,id,stone){
+    for(let at=id*36,end=at+36;at<end;at+=9){
+      let run=1;
+      for(let n=3;n>=0&&board[lines[at+n]]===stone;n--)run++;
+      for(let n=5;n<9&&board[lines[at+n]]===stone;n++)run++;
+      if(run>=5)return true;
+    }
+    return false;
+  }
+  function pattern(board,id,stone,finishes){
+    let fours=0,threes=0,score=0;
+    for(let at=id*36,end=at+36;at<end;at+=9){
+      let own=16,empty=0,best=0,win=0,three=0;
+      for(let n=0;n<9;n++){
+        const occupant=board[lines[at+n]];
+        if(occupant===stone)own|=1<<n;
+        if(occupant===0&&n!==4)empty|=1<<n;
+      }
+      for(let n=0;n<=4;n++){
+        const window=31<<n;
+        if(((own|empty)&window)!==window)continue;
+        const gaps=window&empty,count=counts[gaps];
+        if(count===1)win|=gaps;
+        if(count<5)best=Math.max(best,windowValues[count]);
+      }
+      if(win){
+        const openings=counts[win];
+        fours+=openings;
+        score+=openings===1?750:3000;
+        if(finishes)for(let n=0;n<9;n++)if(win&(1<<n))finishes.push(lines[at+n]);
+      }else{
+        // A live three has a continuation to four stones with both ends open.
+        for(let n=0;n<4;n++){
+          const ends=33<<n,inside=30<<n;
+          if((inside&16)&&(empty&ends)===ends&&((own|empty)&inside)===inside&&counts[empty&inside]===1)three++;
+        }
+        if(three)threes++;
+        score+=three?200+Math.min(three,3)*18:best;
+      }
+    }
+    if(fours&&threes)score+=620;
+    if(threes>=2)score+=500+150*(threes-2);
+    return score;
+  }
+  function initial(board,mine,enemy,legal){
+    let win=-1,block=-1;
+    // Both colors get an exhaustive five/overline scan before optional work.
+    for(let id=0;id<area;id++)if(legal[id]){
+      if(win<0&&winsAt(board,id,mine))win=id;
+      if(block<0&&winsAt(board,id,enemy))block=id;
+    }
+    return win>=0?win:block;
+  }
+  function rank(board,mine,enemy,legal,expired){
+    const candidates=[];
+    // Only positions next to a stone can participate in the early fighting.
+    for(let id=0;id<area;id++){
+      if((id&7)===0&&expired())break;
+      if(!legal[id])continue;
+      const x=id%size,y=id/size|0,central=14-Math.abs(x-7)-Math.abs(y-7);
+      let adjacent=false;
+      for(let dy=-2;dy<=2&&!adjacent;dy++){
+        const b=y+dy;
+        if(b<0||b>=size)continue;
+        for(let a=Math.max(0,x-2);a<=Math.min(size-1,x+2);a++)if(board[b*size+a]){adjacent=true;break;}
+      }
+      if(!adjacent)continue;
+      const attack=pattern(board,id,mine),defense=pattern(board,id,enemy);
+      candidates.push({id,attack,defense,value:attack+defense*.82+central*.12});
+    }
+    return candidates.sort((a,b)=>b.value-a.value||a.id-b.id);
+  }
+  function forced(board,move,mine,enemy,depth,required,frontier,budget){
+    if(required>=0&&move!==required||!budget.take())return false;
+    board[move]=mine;
+    const threats=[];
+    pattern(board,move,mine,threats);
+    let proof=threats.length>=2;
+    if(threats.length===1&&depth>1){
+      const reply=threats[0];
+      board[reply]=enemy;
+      const counters=[];
+      pattern(board,reply,enemy,counters);
+      // A counter-four can itself force the next stone. Two ends refute this line.
+      if(counters.length===1)proof=forced(board,counters[0],mine,enemy,depth-1,counters[0],frontier,budget);
+      if(!counters.length){
+        const next=[];
+        for(const spot of frontier){
+          if(budget.expired())break;
+          if(!board[spot])next.push({spot,value:pattern(board,spot,mine)});
+        }
+        next.sort((a,b)=>b.value-a.value||a.spot-b.spot);
+        for(const a of next.slice(0,5)){
+          if(a.value<750||budget.expired())break;
+          if(forced(board,a.spot,mine,enemy,depth-1,-1,frontier,budget)){proof=true;break;}
+        }
+      }
+      board[reply]=0;
+    }
+    board[move]=0;
+    return proof;
+  }
+  api.strategies.gomoku=function({publicState,legalActions,difficulty,random}){
+    const deadline=performance.now()+4,board=publicState.board.slice(),mine=publicState.turn+1,enemy=3-mine;
+    let nodes=0;
+    const budget={expired:()=>nodes>=52||performance.now()>=deadline,take(){
+      if(this.expired())return false;
+      nodes++;return true;
+    }};
+    const legal=[];
+    for(const a of legalActions)legal[a.y*size+a.x]=a;
+    const urgent=initial(board,mine,enemy,legal);
+    if(urgent>=0)return legal[urgent];
+    const ranked=rank(board,mine,enemy,legal,budget.expired);
+    if(!ranked.length)return legal[center]||legalActions[0];
+    if(difficulty==='easy'){
+      const close=ranked.slice(0,3).filter(a=>a.value>=ranked[0].value*.78);
+      return legal[close[Math.floor(random()*close.length)].id];
+    }
+    const frontier=ranked.slice(0,24).map(a=>a.id);
+    const danger=ranked.filter(a=>a.defense>=500).sort((a,b)=>b.defense-a.defense).slice(0,5);
+    let best=ranked[0].id,value=-Infinity;
+    for(const root of ranked.slice(0,10)){
+      if(budget.expired())break;
+      if(root.attack>=750&&forced(board,root.id,mine,enemy,4,-1,frontier,budget))return legal[root.id];
+      if(budget.expired())break;
+      board[root.id]=mine;
+      let risk=0;
+      // A forcing four takes away the opposing side's quiet reply.
+      if(root.attack<750)for(const rival of danger){
+        if(!board[rival.id])risk=Math.max(risk,pattern(board,rival.id,enemy));
+      }
+      board[root.id]=0;
+      const score=root.value-risk*.66;
+      if(score>value){value=score;best=root.id;}
+    }
+    return legal[best];
+  };
+})(ArenaBots);
+
+(function(api) {
+  'use strict';
+  api.strategies.uno=function({publicState:p,privateState,legalActions,difficulty,random}){
+    const hand=privateState.hand,counts=[0,0,0,0],normal=difficulty==='normal';
+    hand.forEach(id=>{const c=privateState.cards[id].c;if(c>=0)counts[c]++;});
+    let best=legalActions[0], value=-Infinity;
+    for(const action of legalActions){
+      if(action.kind!=='play')continue;
+      const card=privateState.cards[action.card],wild=card.c===-1,color=wild?action.color:card.c;
+      let score=random()*.3+counts[color]*.35-(wild?1.1:0);
+      if(normal){
+        const next=(p.turn+(card.v==='R'?-p.dir:p.dir)+p.counts.length)%p.counts.length;
+        const threat=p.counts[next]<=2, stop=['+2','W4','S'].includes(card.v)||card.v==='R'&&p.counts.length===2;
+        score+=counts[color]*.8-(wild?2.1:0);
+        if(stop)score+=threat?7:hand.length<=3?2.5:-1.6;
+        if(card.v==='R'&&p.counts.length>2)score+=p.counts[next]>p.counts[(p.turn+p.dir+p.counts.length)%p.counts.length]?1.4:-1;
+      }
+      if(score>value){value=score;best=action;}
+    }
+    return best;
+  };
+})(ArenaBots);
+return ArenaBots;
+})();
+function uid(){var a=new Uint32Array(3);crypto.getRandomValues(a);return Array.from(a,x=>('00000000'+x.toString(16)).slice(-8)).join('')}
+function fail(s){throw Error(s)} function check(v,s){if(!v)fail(s)} function integer(x,a,b){return Number.isInteger(x)&&x>=a&&x<=b} function shuffle(a){for(var i=a.length-1;i>0;i--){var n=i+1,b=new Uint32Array(1),lim=4294967296-4294967296%n;do{crypto.getRandomValues(b)}while(b[0]>=lim);var j=b[0]%n,t=a[i];a[i]=a[j];a[j]=t}return a}
+const now=()=>Date.now();
+function line(board,x,y,c){for(var d of [[1,0],[0,1],[1,1],[1,-1]]){var q=[[x,y]];for(var sign of [-1,1])for(var i=1;i<15;i++){var a=x+d[0]*i*sign,b=y+d[1]*i*sign;if(!integer(a,0,14)||!integer(b,0,14)||board[b*15+a]!==c)break;q.push([a,b])}if(q.length>=5)return q}return []}
+var XN={K:'帅',A:'仕',E:'相',H:'马',R:'车',C:'炮',P:'兵',k:'将',a:'士',e:'象',h:'马',r:'车',c:'炮',p:'卒'};
+function xSide(c){return c?(c===c.toUpperCase()?0:1):-1}
+function xInit(){var b=Array(90).fill('');'rheakaehr'.split('').forEach((c,i)=>{b[i]=c;b[81+i]=c.toUpperCase()});b[19]=b[25]='c';b[64]=b[70]='C';for(var x=0;x<9;x+=2){b[27+x]='p';b[54+x]='P'}return b}
+function xPalace(x,y,s){return x>=3&&x<=5&&(s===0?y>=7:y<=2)}
+function xPseudo(b,f,t){if(!integer(f,0,89)||!integer(t,0,89)||f===t||!b[f]||xSide(b[f])===xSide(b[t]))return false;var c=b[f].toLowerCase(),s=xSide(b[f]),x=f%9,y=Math.floor(f/9),u=t%9,v=Math.floor(t/9),dx=u-x,dy=v-y,ax=Math.abs(dx),ay=Math.abs(dy),n=0;if(!dx||!dy){var d=dx?Math.sign(dx):9*Math.sign(dy);for(var i=f+d;i!==t;i+=d)if(b[i])n++}switch(c){case 'k':return (ax+ay===1&&xPalace(u,v,s))||(!dx&&b[t].toLowerCase()==='k'&&!n);case 'a':return ax===1&&ay===1&&xPalace(u,v,s);case 'e':return ax===2&&ay===2&&!b[(f+t)/2]&&(s===0?v>=5:v<=4);case 'h':return ax===2&&ay===1?!b[f+Math.sign(dx)]:ax===1&&ay===2&&!b[f+9*Math.sign(dy)];case 'r':return (!dx||!dy)&&n===0;case 'c':return (!dx||!dy)&&n===(b[t]?1:0);case 'p':return dx===0&&dy===(s===0?-1:1)||dy===0&&ax===1&&(s===0?y<=4:y>=5)}return false}
+function xCheck(b,s){var k=b.indexOf(s===0?'K':'k');if(k<0)return true;return b.some((c,i)=>xSide(c)===1-s&&xPseudo(b,i,k))}
+function xLegal(b,f,t,s){if(xSide(b[f])!==s||!xPseudo(b,f,t))return false;var a=b.slice();a[t]=a[f];a[f]='';return !xCheck(a,s)}
+function xAny(b,s){for(var f=0;f<90;f++)if(xSide(b[f])===s)for(var t=0;t<90;t++)if(xLegal(b,f,t,s))return true;return false}
+class Xiangqi {
+ constructor(players){this.pub={id:uid(),kind:'xiangqi',players:players.slice(),phase:'play',rev:0,winner:null,board:xInit(),turn:0,moves:[],check:false,reason:'',quiet:0};this.seen={};this.seen[this.key()]=1}
+ key(){return this.pub.board.map(c=>c||'.').join('')+this.pub.turn}
+ privateFor(){return {}} tick(){return false}
+ act(id,a){var p=this.pub,s=p.players.indexOf(id);check(s>=0&&p.phase==='play','不能操作');if(a.kind==='resign'){p.phase='end';p.winner=p.players[1-s];p.reason='认输';return null}check(a.kind==='move'&&p.turn===s&&integer(a.from,0,89)&&integer(a.to,0,89)&&xLegal(p.board,a.from,a.to,s),'非法走子或未轮到你');var b=p.board,c=b[a.from],cap=b[a.to];b[a.to]=c;b[a.from]='';p.moves.push({from:a.from,to:a.to,piece:c,capture:cap});if(p.moves.length>200)p.moves.shift();p.quiet=cap||c.toLowerCase()==='p'?0:p.quiet+1;p.turn=1-s;p.check=xCheck(b,p.turn);if(!xAny(b,p.turn)){p.phase='end';p.winner=id;p.reason=p.check?'将死':'困毙'}else{var key=this.key();this.seen[key]=(this.seen[key]||0)+1;if(this.seen[key]>=3||p.quiet>=120){p.phase='end';p.reason='简化重复局面 / 无进展和棋'}}return null}
+}
+function unoCard(id){if(id>=100)return {c:-1,v:id<104?'W':'W4'};var n=id%25;return {c:Math.floor(id/25),v:n===0?'0':n<=18?String(Math.ceil(n/2)):n<=20?'S':n<=22?'R':'+2'}}
+class Uno {
+ constructor(players){this.pub={id:uid(),kind:'uno',players:players.slice(),phase:'play',rev:0,winner:null,turn:0,dir:1,counts:[],top:0,color:0,left:0,drawn:false,log:'开始游戏',deadline:now()+45000};this.hands={};this.deck=shuffle(Array.from({length:108},(_,i)=>i));this.pile=[];players.forEach(id=>this.hands[id]=this.deck.splice(0,7));var i=this.deck.findIndex(x=>/^[0-9]$/.test(unoCard(x).v));this.pile=[this.deck.splice(i,1)[0]];this.pub.top=this.pile[0];this.pub.color=unoCard(this.pub.top).c;this.update()}
+ update(){var p=this.pub;p.counts=p.players.map(id=>this.hands[id].length);p.left=this.deck.length}
+ privateFor(id){return this.hands[id]?{hand:this.hands[id].slice(),drawn:this.pub.players[this.pub.turn]===id?this.drawnId:null}: {}}
+ take(id,n){for(var i=0;i<n;i++){if(!this.deck.length&&this.pile.length>1)this.deck=shuffle(this.pile.splice(0,this.pile.length-1));if(!this.deck.length)break;this.hands[id].push(this.deck.pop())}this.update()}
+ next(n){var p=this.pub;p.turn=(p.turn+p.dir*n+p.players.length*2)%p.players.length;p.drawn=false;this.drawnId=null;p.deadline=now()+45000}
+ legal(id,c){var p=this.pub,a=unoCard(c);return this.hands[id].includes(c)&&(!p.drawn||c===this.drawnId)&&(a.v==='W4'?!this.hands[id].some(x=>unoCard(x).c===p.color):a.c===-1||a.c===p.color||a.v===unoCard(p.top).v)}
+ tick(){var p=this.pub;if(p.phase!=='play'||now()<p.deadline)return false;if(!p.drawn)this.take(p.players[p.turn],1);p.log='操作超时，自动结束回合';this.next(1);return true}
+ act(id,a){var p=this.pub,i=p.players.indexOf(id);check(p.phase==='play'&&i===p.turn&&a,'未轮到你');if(a.kind==='draw'){check(!p.drawn,'已摸牌');var h=this.hands[id],n=h.length;this.take(id,1);if(h.length===n){p.log='牌堆已空，跳过';this.next(1)}else{p.drawn=true;this.drawnId=h[h.length-1];p.log='摸了一张牌'}return null}if(a.kind==='pass'){check(p.drawn,'请先摸牌');p.log='结束回合';this.next(1);return null}check(a.kind==='play'&&integer(a.card,0,107)&&this.legal(id,a.card),'不符合出牌规则');var c=unoCard(a.card);check(c.c!==-1||integer(a.color,0,3),'请选择颜色');this.hands[id].splice(this.hands[id].indexOf(a.card),1);this.pile.push(a.card);p.top=a.card;p.color=c.c===-1?a.color:c.c;p.log='出牌 '+c.v+(this.hands[id].length===1?' · UNO!':'');var n=1;if(c.v==='R'){p.dir=-p.dir;if(p.players.length===2)n=2}if(c.v==='S')n=2;if(c.v==='+2'||c.v==='W4'){this.take(p.players[(i+p.dir+p.players.length)%p.players.length],c.v==='+2'?2:4);n=2}this.update();if(!this.hands[id].length){p.phase='end';p.winner=id;p.deadline=0}else this.next(n);return null}
+}
+
+function createGomoku(){return {board:Array(225).fill(0),turn:0,moves:[],win:[],ended:false,winner:null};}
+function placeGomoku(p,x,y){check(!p.ended&&integer(x,0,14)&&integer(y,0,14)&&!p.board[y*15+x],"无效落子");let c=p.turn+1;p.board[y*15+x]=c;p.moves.push([x,y,c]);p.win=line(p.board,x,y,c);if(p.win.length||p.moves.length===225){p.ended=true;p.winner=p.win.length?p.turn:null;}else p.turn=1-p.turn;}
+function gomokuAI(p,difficulty){const actions=[];p.board.forEach((v,i)=>{if(!v)actions.push({kind:'place',x:i%15,y:Math.floor(i/15)});});if(!actions.length)return null;return BlackmiArenaPolicies.strategies.gomoku({publicState:{board:p.board,turn:p.turn},legalActions:actions,difficulty,random:Math.random})||actions[0];}
+function unoActions(m,id){const p=m.pub,me=m.privateFor(id),actions=[];me.cards={};for(const c of me.hand){me.cards[c]=unoCard(c);if(m.legal(id,c)){if(me.cards[c].c===-1){for(let color=0;color<4;color++)actions.push({kind:'play',card:c,color});}else actions.push({kind:'play',card:c});}}if(!actions.length)actions.push({kind:p.drawn?'pass':'draw'});return {publicState:{turn:p.turn,dir:p.dir,color:p.color,top:p.top,counts:p.counts,drawn:p.drawn},privateState:me,legalActions:actions};}
+function unoAI(m,id,difficulty){const v=unoActions(m,id);return BlackmiArenaPolicies.strategies.uno(Object.assign(v,{difficulty,random:Math.random}))||v.legalActions[0];}
+
+
+(function(){
+'use strict';
+const root=document.getElementById('app'),subtitle=document.getElementById('subtitle'),back=document.getElementById('back');
+const q=s=>root.querySelector(s);let cleanup=()=>{},generation=0;
+function open(fn,title){generation++;cleanup();cleanup=()=>{};root.innerHTML='';back.hidden=false;subtitle.textContent=title;fn();}
+function home(){generation++;cleanup();cleanup=()=>{};back.hidden=true;subtitle.textContent='本地课堂活动';root.innerHTML='<div class="homegrid">'+[['gomoku','●','五子棋','单机电脑或本地双人'],['uno','▥','UNO 彩色纸牌','单机电脑对战'],['chess','棋','中国象棋','本地双人走子'],['draw','✎','创意画板','自由绘画与课堂猜词']].map(a=>'<button class="tile" data-page="'+a[0]+'"><span class="symbol">'+a[1]+'</span><b>'+a[2]+'</b><small>'+a[3]+'</small></button>').join('')+'</div><p class="notice">课堂适配版：仅本机运行，无联网通信、外部服务、模拟下注或后台隐藏功能。请在教师允许的活动中使用。</p>';q('.homegrid').addEventListener('click',e=>{const b=e.target.closest('[data-page]');if(!b)return;const p=b.dataset.page;open({gomoku:gomoku,uno:uno,chess:chess,draw:draw}[p],{gomoku:'五子棋',uno:'UNO 彩色纸牌',chess:'中国象棋',draw:'创意画板'}[p]);});}
+back.addEventListener('click',home);
+function timer(fn,ms){const gen=generation;return setTimeout(()=>{if(gen===generation)fn();},ms);}
+function point(cv,e){const r=cv.getBoundingClientRect();return [(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height];}
+function circle(g,x,y,r,color){g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle=color;g.fill();}
+function gomoku(){
+ root.innerHTML='<div class="toolbar"><h2>五子棋</h2><select id="mode"><option value="normal">电脑 · 普通</option><option value="easy">电脑 · 简单</option><option value="local">本地双人</option></select><button id="restart">重新开始</button></div><div class="layout"><div class="board"><canvas id="gomoku-board" width="600" height="600" aria-label="五子棋棋盘"></canvas></div><aside class="side"><div class="status" id="status"></div><p>黑方先行，连续五子及以上获胜。点击交叉点落子。</p><p id="moves"></p></aside></div>';
+ let p=createGomoku(),pending=0;const cv=q('#gomoku-board'),g=cv.getContext('2d'),mode=q('#mode');
+ function paint(){g.fillStyle='#e6bd82';g.fillRect(0,0,600,600);g.strokeStyle='#967044';g.lineWidth=1;for(let i=0;i<15;i++){let a=34+i*38;g.beginPath();g.moveTo(a,34);g.lineTo(a,566);g.moveTo(34,a);g.lineTo(566,a);g.stroke();}for(const x of [3,7,11])for(const y of [3,7,11])circle(g,34+x*38,34+y*38,3,'#967044');p.board.forEach((v,i)=>{if(v)circle(g,34+(i%15)*38,34+Math.floor(i/15)*38,16,v===1?'#252a30':'#fffdf4');});for(const a of p.win){g.strokeStyle='#c24b4b';g.lineWidth=3;g.strokeRect(20+a[0]*38,20+a[1]*38,28,28);}q('#status').textContent=p.ended?(p.winner===null?'和棋':(p.winner===0?'黑方':'白方')+'获胜'):(p.turn===0?'黑方':'白方')+'落子'+(mode.value!=='local'&&p.turn===1?' · 电脑思考中':'');q('#moves').textContent='已落子 '+p.moves.length;}
+ function reset(){clearTimeout(pending);pending=0;p=createGomoku();paint();}
+ function ai(){if(p.ended||mode.value==='local'||p.turn!==1)return;pending=timer(()=>{pending=0;const a=gomokuAI(p,mode.value);if(a){placeGomoku(p,a.x,a.y);paint();}},180);}
+ cv.addEventListener('pointerdown',e=>{if(p.ended||pending||mode.value!=='local'&&p.turn!==0)return;const a=point(cv,e),x=Math.round((a[0]-34)/38),y=Math.round((a[1]-34)/38);if(integer(x,0,14)&&integer(y,0,14)&&!p.board[y*15+x]){placeGomoku(p,x,y);paint();ai();}});
+ q('#restart').onclick=reset;mode.onchange=reset;cleanup=()=>clearTimeout(pending);paint();
+}
+const shades=['#b83e4f','#b38517','#218456','#3269b7'];
+const colorNames=['红色','黄色','绿色','蓝色'];
+function uno(){
+ root.innerHTML='<div class="toolbar"><h2>UNO 彩色纸牌</h2><select id="mode"><option value="normal">普通电脑</option><option value="easy">简单电脑</option></select><button id="restart">重新发牌</button></div><div class="row"><span class="top" id="top"></span><div><div id="status" class="status"></div><small id="counts"></small><div id="log"></div></div></div><div class="toolbar" style="margin-top:8px"><button id="take">摸一张</button><button id="pass">结束回合</button><div class="row palette" id="palette" hidden></div></div><div class="hand" id="hand"></div><p class="notice">同颜色或同数字可出牌；特殊牌按原版规则处理。变色牌需要选择颜色。</p>';
+ let m,pending=0,choice=null;const human='player',bot='computer',mode=q('#mode');
+ function label(c){return ({S:'跳过',R:'反转',W:'换色',W4:'+4'})[c.v]||c.v;}
+ function paint(){const p=m.pub,active=p.phase==='play'&&p.turn===0&&!pending;const top=unoCard(p.top);q('#top').textContent=label(top);q('#top').style.background=shades[p.color];q('#status').textContent=p.phase==='end'?(p.winner===human?'你获胜了':'电脑获胜'):(active?'你的回合':'电脑回合')+' · '+colorNames[p.color];q('#counts').textContent='你的手牌 '+p.counts[0]+' · 电脑 '+p.counts[1]+' · 牌堆 '+p.left;q('#log').textContent=p.log;q('#take').disabled=!active||p.drawn;q('#pass').disabled=!active||!p.drawn;q('#hand').innerHTML='';for(const id of m.hands[human]){const c=unoCard(id),b=document.createElement('button');b.className='card';b.textContent=label(c);b.style.background=c.c<0?'#45566c':shades[c.c];b.disabled=!active||!m.legal(human,id);b.onclick=()=>{if(c.c<0){choice=id;q('#palette').hidden=false;}else act({kind:'play',card:id});};q('#hand').appendChild(b);}q('#palette').hidden=choice===null||!active;}
+ function step(){if(m.pub.phase!=='play'||m.pub.turn!==1){paint();return;}pending=timer(()=>{pending=0;try{m.act(bot,unoAI(m,bot,mode.value));}catch(e){q('#log').textContent=e.message;return;}paint();step();},210);paint();}
+ function act(a){if(m.pub.turn!==0||m.pub.phase!=='play'||pending)return;choice=null;try{m.act(human,a);paint();step();}catch(e){q('#log').textContent=e.message;}}
+ function reset(){clearTimeout(pending);pending=0;choice=null;m=new Uno([human,bot]);paint();}
+ for(let i=0;i<4;i++){const b=document.createElement('button');b.style.background=shades[i];b.textContent=colorNames[i][0];b.setAttribute('aria-label',colorNames[i]);b.onclick=()=>{if(choice!==null)act({kind:'play',card:choice,color:i});};q('#palette').appendChild(b);}
+ q('#take').onclick=()=>act({kind:'draw'});q('#pass').onclick=()=>act({kind:'pass'});q('#restart').onclick=reset;mode.onchange=reset;cleanup=()=>clearTimeout(pending);reset();
+}
+function chess(){
+ root.innerHTML='<div class="toolbar"><h2>中国象棋</h2><button id="restart">重新开始</button></div><div class="layout"><div class="board"><canvas id="chess-board" width="540" height="600" aria-label="象棋棋盘"></canvas></div><aside class="side"><div class="status" id="status"></div><p>两人共用一台设备。红方先行，点击棋子，再点击目标位置。</p><p id="detail"></p></aside></div>';
+ const cv=q('#chess-board'),g=cv.getContext('2d'),ids=['red','black'];let m,sel=-1;
+ function paint(){const p=m.pub;g.fillStyle='#edd5a6';g.fillRect(0,0,540,600);g.strokeStyle='#956e3d';g.lineWidth=1.5;for(let y=0;y<10;y++){g.beginPath();g.moveTo(30,30+y*60);g.lineTo(510,30+y*60);g.stroke();}for(let x=0;x<9;x++){let a=30+x*60;g.beginPath();g.moveTo(a,30);g.lineTo(a,x===0||x===8?570:270);if(x!==0&&x!==8){g.moveTo(a,330);g.lineTo(a,570);}g.stroke();}for(const y of [30,450]){g.beginPath();g.moveTo(210,y);g.lineTo(330,y+120);g.moveTo(330,y);g.lineTo(210,y+120);g.stroke();}g.font='23px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillStyle='#956e3d';g.fillText('楚 河',160,300);g.fillText('汉 界',380,300);p.board.forEach((c,i)=>{if(!c)return;const x=30+i%9*60,y=30+Math.floor(i/9)*60;circle(g,x,y,25,sel===i?'#ffe48a':'#fff2d6');g.strokeStyle=xSide(c)===0?'#b33e36':'#283440';g.lineWidth=2;g.stroke();g.fillStyle=g.strokeStyle;g.font='bold 26px serif';g.fillText(XN[c],x,y);});q('#status').textContent=p.phase==='end'?(p.winner?(p.winner==='red'?'红方':'黑方')+'获胜':'和棋'):(p.turn===0?'红方':'黑方')+'行棋'+(p.check?' · 将军':'');q('#detail').textContent=p.reason||'已走 '+p.moves.length+' 步';}
+ function reset(){m=new Xiangqi(ids);sel=-1;paint();}
+ cv.addEventListener('pointerdown',e=>{const p=m.pub;if(p.phase!=='play')return;const a=point(cv,e),x=Math.round((a[0]-30)/60),y=Math.round((a[1]-30)/60);if(!integer(x,0,8)||!integer(y,0,9))return;const i=y*9+x;if(xSide(p.board[i])===p.turn){sel=i;paint();return;}if(sel>=0&&xLegal(p.board,sel,i,p.turn)){m.act(ids[p.turn],{kind:'move',from:sel,to:i});sel=-1;paint();}else q('#detail').textContent='请选择符合规则的落点';});
+ q('#restart').onclick=reset;reset();
+}
+function draw(){
+ root.innerHTML='<div class="toolbar"><h2>创意画板</h2><label>颜色 <input id="ink" type="color" value="#2865b3"></label><label>粗细 <select id="size"><option>3</option><option selected>6</option><option>12</option></select></label><button id="word">随机题目</button><button id="clear">清空</button></div><div id="prompt" class="status">自由绘画，或由同伴抽题并猜词。</div><div class="drawbox"><canvas id="drawing" width="900" height="360" aria-label="绘画画布"></canvas></div>';
+ const cv=q('#drawing'),g=cv.getContext('2d'),words=['苹果','地球','太阳','雨伞','火车','书包','长颈鹿','蝴蝶','三角形','月亮','雪人','帆船','风车','铅笔','山峰','向日葵','企鹅','彩虹'];let id=null,last=null,word='',shown=false;
+ function clear(){id=null;last=null;g.fillStyle='white';g.fillRect(0,0,cv.width,cv.height);}
+ function paint(e){const a=point(cv,e);g.strokeStyle=q('#ink').value;g.fillStyle=g.strokeStyle;g.lineWidth=+q('#size').value;g.lineCap='round';if(last){g.beginPath();g.moveTo(last[0],last[1]);g.lineTo(a[0],a[1]);g.stroke();}else circle(g,a[0],a[1],g.lineWidth/2,g.fillStyle);last=a;}
+ cv.addEventListener('pointerdown',e=>{if(id!==null)return;id=e.pointerId;cv.setPointerCapture(id);paint(e);});cv.addEventListener('pointermove',e=>{if(e.pointerId===id)paint(e);});for(const ev of ['pointerup','pointercancel','lostpointercapture'])cv.addEventListener(ev,e=>{if(e.pointerId===id){id=null;last=null;}});
+ q('#clear').onclick=clear;q('#word').onclick=()=>{if(!shown){word=words[Math.floor(Math.random()*words.length)];shown=true;q('#prompt').textContent='题目：'+word+'（画者查看后点击隐藏）';q('#word').textContent='隐藏题目';}else{shown=false;q('#prompt').textContent='题目已隐藏，请同伴猜词。';q('#word').textContent='下一题';}};cleanup=()=>{id=null;last=null;};clear();
+}
+home();
+})();
+</script></body></html>
