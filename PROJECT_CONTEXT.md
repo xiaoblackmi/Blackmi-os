@@ -58,3 +58,7 @@ PR #2（SDK）、#3（三国 RC2）、#4（AI Arena RC2）依次合入 main，�
 
 
 PR #6 的 RC2 复审基线为 `25a0838a21396f5feaadcd8e815166bc8a3b532c`。新增产物 `client/Blackmi_OS_V3.4.1_Archers_RC2.html`，旧候选留档。权威结算与可见回放分离，房主仍经现有 SDK 分发快照。新增挂机及总时限、沉浸模式、默认 30 FPS、统计及五关 AI 量化验证。[复审测试](TESTING.md#v341-archers-rc2)
+
+## 独立硬件项目
+
+[gateway/](gateway/README.md) 是单板 C5 无线网关，使用 ESP-IDF v5.5.5 单独构建。与 Web 客户端及封存的 C5 AI 实验分离。导入前 main 基线为 `a23d272b9fc605749915f0a67bfd609a669aabd5`。回滚此独立提交可移除网关及其文档入口。[测试证据和实机待验项](gateway/docs/acceptance.md)。

@@ -72,3 +72,7 @@
 - 修正落地和击退期间的镜头，延迟快照及后台恢复可补播最近一发的关键区间。结算恢复命中率、单发伤害、回合数及连击。
 - 增加短屏沉浸模式与默认 30 FPS，可选 60 FPS。按可见范围延迟重绘地形块并复用缓存画布及多数帧对象。
 - 连续三次发射超时判负。八分钟到时按体力结算，已开始的弹道可完成击倒判定。[RC2 构建](client/Blackmi_OS_V3.4.1_Archers_RC2.html) · [复审测试](TESTING.md#v341-archers-rc2)
+
+## Blackmi Gateway V1.0 · 独立网关候选版
+
+新增 [ESP32-C5 工程](gateway/README.md)、[固件和 SHA-256](gateway/firmware/SHA256SUMS)、[测试报告](gateway/docs/acceptance.md)及完整下载包。应用 900,592 字节，后台 15,103 字节。已通过交叉编译、主机测试和 Chromium 80 模拟交互，硬件与目标平板待验收。保留原客户端和发布指针。

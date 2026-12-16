@@ -31,6 +31,8 @@
 
 [界面展示](#-界面实录--screenshots) · [功能介绍](#-你可以做什么) · [快速上手](#-快速上手) · [游戏图鉴](#-游戏图鉴) · [技术架构](#-技术架构) · [版本与验收](#-版本与验收)
 
+**独立硬件项目** · [Blackmi Gateway V1.0](gateway/README.md) · [下载网关 ZIP](gateway/downloads/Blackmi-Gateway-V1.0.zip) · [固件与校验值](gateway/firmware/) · [实机验收说明](gateway/docs/acceptance.md)
+
 ## 🆕 V3.4 · AI Arena RC2
 
 [下载 V3.4 RC2 单 HTML](https://raw.githubusercontent.com/xiaoblackmi/Blackmi-os/main/client/Blackmi_OS_V3.4_AI_Arena_RC2.html) · [RC1 历史构建](client/Blackmi_OS_V3.4_AI_Arena.html) · [人机使用与开发指南](sdk/bots/README.md) · [测试结果](TESTING.md#v34-ai-arena-rc2)
@@ -417,6 +419,7 @@ cb0630b013fdab48e5976c082509882e650dbd5b
 client/      已归档客户端与最新版 HTML
 archive/     历史原型与实验
 labs/        能力与通信测试工具
+gateway/     独立的 ESP32-C5 网关候选版、固件和验收工具
 docs/        设计、历史、设备测试与安全文档
   assets/    README 插图及运行截图
 sdk/         开发者 SDK、示例、Bot Manager 与策略模块

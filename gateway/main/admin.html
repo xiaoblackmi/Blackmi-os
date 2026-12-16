@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blackmi Gateway · 管理</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#1c212b;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}header{background:white;border-bottom:1px solid #e5e8ed}
+.wrap{max-width:980px;margin:auto;padding:0 24px}.row,nav,header .wrap{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
+header .wrap{min-height:62px}strong{font-size:17px;letter-spacing:-.5px;display:flex;align-items:center}
+svg{background:#116cef;border-radius:10px;margin-right:10px;padding:5px;color:white}
+button,input,select{font:inherit;color:inherit;border:0;border-radius:9px;padding:9px 13px;min-height:38px}
+button,a{cursor:pointer;color:#0664d8;text-decoration:none;font-weight:500}button{background:#eaf2ff}button:hover{filter:brightness(.96)}button:active{transform:scale(.98)}button:disabled{opacity:.6}
+.primary{background:#096be9;color:white}.danger{color:#c43737;background:#fff0ef}.quiet{background:none;padding:6px}
+h1{font-size:27px;margin:0;letter-spacing:-.5px}h2{font-size:17px;margin:0 0 13px}p,small,.sub,label{color:#626c7b}p{font-size:13px;line-height:1.65;margin:10px 0}
+nav{margin:22px 0 16px}#tabs{background:#e5e8ed;padding:3px;border-radius:11px;display:flex}#tabs button{background:none;font-size:14px;min-height:32px;color:#465064;padding:5px 18px}
+#tabs .on{background:white;box-shadow:0 1px 4px #1620361a;color:#172237}
+.panel{background:white;border-radius:18px;border:1px solid #e9ebf0;box-shadow:0 3px 8px #13245104;padding:20px;margin-bottom:16px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-column-gap:16px;align-items:start}
+#login{margin:10vh auto 0;max-width:395px;padding:28px}#login button{width:100%;margin-top:16px}#login input{font-family:monospace}
+label{display:block;font-size:13px;margin:12px 0}input,select{display:block;background:#f5f6f8;width:100%;margin-top:6px;font-size:15px;color:#161d29;border:1px solid #e8ebef}input:focus,select:focus{outline:2px solid #78aff9}
+input[type=checkbox]{min-height:0;width:17px;height:17px;display:inline;vertical-align:middle;margin:0 6px 1px 0}
+#health{font-size:13px;margin-right:14px;color:#70604d}#health:before{content:"";display:inline-block;width:7px;height:7px;background:#dca256;border-radius:100%;margin:0 6px 1px 0}
+#health.ok:before{background:#17af76}#health.ok{color:#167451}
+dl{margin:0}dl div,.entry{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #eff1f4;padding:10px 0;flex-wrap:wrap}
+dl div:first-child{border:none}dt{color:#687182}dd{font-variant-numeric:tabular-nums;margin:0;overflow-wrap:anywhere;font-weight:500}
+.entry>div:first-child{flex:1;min-width:125px;overflow-wrap:anywhere}.entry small{display:block;margin-top:3px}.entry button{font-size:13px;padding:5px 7px;margin:3px;min-height:32px}
+pre{font:12px/1.8 monospace;white-space:pre-wrap;margin:0;color:#515a69}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);width:max-content;max-width:92%;border-radius:13px;background:#202631;color:white;box-shadow:0 6px 25px #17213924;padding:12px 20px;z-index:2}
+#diag{color:#125fbb}#edit{max-width:650px;margin:0 auto 16px}#scanlist button{display:block;text-align:left;width:100%;margin-bottom:4px;overflow-wrap:anywhere}
+footer{text-align:center;margin:5px 0 20px;color:#717989;font-size:12px}
+@media(max-width:620px){.wrap{padding:0 14px}.grid{display:block}header .wrap{min-height:54px}strong{font-size:15px}nav{margin:16px 0 12px}h1{font-size:22px}.panel{padding:16px}#tabs button{padding:5px 12px}#health{margin-right:2px}.entry>div:first-child{flex-basis:100%}.entry button{margin:7px 5px 0 0}}
+@media(max-height:450px){#login{margin:14px auto;padding:16px 22px}header .wrap{min-height:48px}nav{margin:10px 0}.panel{padding:14px 18px}dl div{padding:6px 0}}
+</style>
+<header><div class="wrap"><strong><svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 8Q12 0 22 8M5.5 12Q12 6.5 18.5 12M9 16Q12 13.4 15 16"/><circle cx="12" cy="20" r=".7"/></svg>Blackmi Gateway</strong>
+<div id="account" hidden><span id="health">读取中</span><button class="quiet" id="logout">退出</button></div></div></header>
+<main class="wrap">
+<form class="panel" id="login">
+<h1>管理网关</h1><p>连接设备热点，在可信环境中输入串口显示的管理密钥。</p>
+<input type="password" autocomplete="off" maxlength="32" id="key" aria-label="管理密钥" placeholder="32 位管理密钥" required>
+<button class="primary">登录</button></form>
+<div id="app" hidden>
+<nav><h1 id="title">网关概览</h1><div id="tabs"><button class="on">概览</button><button>网络</button><button>网站</button></div></nav>
+<section>
+<div class="grid">
+<div class="panel"><h2>网络状态</h2><dl id="net"></dl></div>
+<div class="panel"><h2>设备资源</h2><dl id="mem"></dl></div></div>
+<div class="panel"><div class="row"><h2>近期事件</h2><button class="danger" id="reboot">安全重启</button></div><pre id="logs"></pre></div>
+</section>
+<section hidden><div class="grid">
+<form class="panel" id="sta">
+<div class="row"><h2>上游 Wi-Fi</h2><button type="button" id="scan">扫描网络</button></div>
+<p id="current"></p><div id="scanlist"></div>
+<label>网络名称<input id="ssid" required maxlength="32" autocomplete="off"></label>
+<label>密码 · 8–63 位 ASCII，开放网络留空<input id="pwd" type="password" maxlength="63" autocomplete="new-password"></label>
+<p>取得有效 IP 后自动保存。更换上游可能导致热点短暂断开。</p>
+<div class="row"><button type="button" id="forget" class="quiet">忘记网络</button><button class="primary">连接</button></div></form>
+<form class="panel" id="ap"><h2>本地热点</h2>
+<label>热点名称<input id="apname" required maxlength="32"></label>
+<label>新密码 · 8–63 位 ASCII，留空保留原密码<input type="password" id="appwd" minlength="8" maxlength="63" autocomplete="new-password"></label>
+<label>接入上限（1–15）<input type="number" id="limit" required min="1" max="15"></label>
+<label>无线频段<select id="dual"><option value="0">仅 2.4 GHz · 兼容模式</option><option value="1">2.4 / 5 GHz · 自动</option></select></label>
+<p>热点跟随上游信道。变更频段会重启，旧设备可能无法连接 5 GHz。</p>
+<div class="row"><span>192.168.77.1</span><button class="primary">应用更改</button></div>
+</form></div></section>
+<section hidden>
+<form id="edit" class="panel" hidden>
+<div class="row"><h2 id="edittitle">添加网站</h2><button type="button" class="quiet" id="cancel">取消</button></div>
+<label>显示名称<input id="name" required maxlength="48"></label>
+<label>目标 URL<input id="url" type="url" required placeholder="https://example.org/" maxlength="384"></label>
+<label><input type="checkbox" id="enabled" checked>启用入口</label>
+<details id="details"><summary>授权 HTTP 重定向（可选）</summary>
+<p>仅填写已由所有者指向本机的专用域名。只匹配完整路径，不含查询参数。清空下方两项可移除规则。</p>
+<label>授权域名<input id="host" placeholder="go.example.org" maxlength="127"></label>
+<label>路径<input id="path" placeholder="/start" maxlength="128"></label>
+<label><input type="checkbox" id="consent">我拥有该域名或已获明确授权</label></details>
+<div class="row"><p>只支持 HTTP / HTTPS 默认端口。</p><button class="primary">保存</button></div></form>
+<div class="panel" id="catalog"><div class="row"><a href="/" target="_blank" rel="noopener">打开导航页 ↗</a><button class="primary" id="add">＋ 添加网站</button></div>
+<p>最多 16 个入口。检测使用网关的 DNS 和 TCP，实际页面和业务请在终端打开验证。</p>
+<p id="diag"></p><div id="sites"></div></div>
+</section>
+</div>
+<footer>Blackmi Gateway &nbsp; 1.0 &nbsp; · &nbsp; ESP32-C5</footer>
+</main>
+<div id="toast" role="status" hidden></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), val=id=>$(id).value, set=(id,s)=>$(id).textContent=s;
+let key='',timer,active=false,first=true,scanSeq=-1,editing=16,checking='',busy=false;
+function toast(msg){set('toast',msg);$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,4400)}
+function logout(){key='';location.reload()}
+async function api(path,body){
+ const c=new AbortController(),t=setTimeout(()=>c.abort(),8000);
+ try{
+  const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'X-Admin-Key':key,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:c.signal,cache:'no-store'});
+  if(!r.ok){
+   if(r.status===401&&active)logout();
+   throw Error(({400:'请检查字段、字节长度、密码及规则冲突',401:'管理密钥不正确',409:'任务繁忙或网站数量已达上限',500:'保存失败，请检查存储空间'})[r.status]||'请求失败 '+r.status)
+  }
+  return await r.json()
+ }finally{clearTimeout(t)}
+}
+function guard(fn){return async e=>{if(e)e.preventDefault();try{await fn()}catch(err){toast(err.message||'请求失败')}}}
+function el(tag,s){const e=document.createElement(tag);if(s!==undefined)e.textContent=s;return e}
+function btn(s,fn){const b=el('button',s);b.onclick=guard(fn);b.type='button';return b}
+function draw(id,rows){const d=$(id);d.textContent='';rows.forEach(row=>{const a=el('div');a.append(el('dt',row[0]),el('dd',row[1]));d.append(a)})}
+const kb=n=>(n/1024).toFixed(1)+' KB',mb=n=>(n/1048576).toFixed(2)+' MB';
+function render(s,rtt){
+ $('health').className=s.online?'ok':'';set('health',s.online?'已获 IP':'上游离线');
+ const ch=s.channel?(s.channel>14?'5':'2.4')+' GHz · CH '+s.channel:'—';
+ draw('net',[['在线终端',s.clients+' / '+s.limit],['上游',s.ssid||'未配置'],['信号与信道',(s.rssi?s.rssi+' dBm · ':'')+ch],['上游 IPv4',s.ip||'—'],['DHCP DNS',s.dns||'—'],['NAPT',s.napt?(s.online?'已开启':'等待上游'):'未开启'],['AP / STA 入站',(s.apKbps/1000).toFixed(2)+' / '+(s.staKbps/1000).toFixed(2)+' Mbps'],['管理请求耗时',rtt+' ms']]);
+ draw('mem',[['CPU 使用率',s.cpu+'%'],['内部空闲',kb(s.heap)],['最低空闲',kb(s.min)],['最大连续块',kb(s.largest)],['PSRAM 空闲',mb(s.psram)],['PSRAM 总量',mb(s.psramTotal)],['策略丢包',s.drop],['运行时间',Math.floor(s.uptime/3600)+' 时 '+Math.floor(s.uptime%3600/60)+' 分 '+s.uptime%60+' 秒']]);
+ set('logs',s.logs.join('\n'));set('current',(s.ssid||'暂无上游')+(s.saved?'':' · 尚未保存'));
+ if(first){$('ssid').value=s.ssid;$('apname').value=s.ap;$('limit').value=s.limit;$('dual').value=s.dual;first=false}
+ if(s.seq!==scanSeq){
+  const d=$('scanlist');d.textContent='';
+  s.scan.forEach(a=>d.append(btn(a[0]+' · '+a[1]+' dBm · CH '+a[2],()=>{$('ssid').value=a[0];$('pwd').focus()})));
+  if(scanSeq!==-1&&!s.scan.length)toast('未找到可用网络，请查看近期事件');
+  scanSeq=s.seq
+ }
+ $('scan').disabled=!!s.scanning;set('scan',s.scanning?'扫描中…':'扫描网络');
+ if(checking&&s.probe!==-1){
+  const errors={'-2':'DNS 解析失败','-3':'仅检测公网 IPv4','-4':'TCP 超时或拒绝连接','-5':'本机套接字异常'};
+  set('diag',checking+' · '+(errors[s.probe]||'TCP 已连接，耗时 '+s.probe+' ms'));checking=''
+ }
+}
+async function refresh(){
+ if(busy)return;
+ busy=true;
+ try{const t=performance.now(),s=await api('status');render(s,Math.round(performance.now()-t))}
+ catch(err){set('health','网关失联');$('health').className='';if(!active)throw err}finally{busy=false}
+}
+$('login').onsubmit=guard(async()=>{
+ if(busy||active)return;key=val('key').trim();await refresh();active=true;$('key').value='';
+ $('app').hidden=$('account').hidden=false;$('login').hidden=true;
+ setInterval(()=>{if(!document.hidden)refresh()},3000)
+});
+$('logout').onclick=logout;
+Array.from($('tabs').children).forEach((b,i)=>b.onclick=guard(async()=>{
+ document.querySelectorAll('section').forEach((a,j)=>a.hidden=i!==j);
+ Array.from($('tabs').children).forEach((a,j)=>a.className=i===j?'on':'');
+ set('title',['网关概览','无线网络','网站管理'][i]);if(i===2)await catalog()
+}));
+$('scan').onclick=guard(async()=>{await api('scan',{});toast('已请求扫描，请稍候')});
+$('sta').onsubmit=guard(async()=>{
+ await api('sta',{ssid:val('ssid'),password:val('pwd')});$('pwd').value='';toast('连接请求已提交，请查看上游状态')
+});
+$('forget').onclick=guard(async()=>{if(confirm('断开并清除已保存的上游？')){await api('sta',{ssid:'',password:''});$('ssid').value=$('pwd').value='';toast('已提交清除请求')}});
+$('ap').onsubmit=guard(async()=>{
+ if(!confirm('热点会断开。请记好新设置并重新连接。'))return;
+ await api('ap',{ssid:val('apname'),password:val('appwd'),limit:+val('limit'),dual:+val('dual')});$('appwd').value='';toast('热点更新已提交，请重新连接')
+});
+$('reboot').onclick=guard(async()=>{if(confirm('确认重启？所有终端将暂时离线。')){await api('reboot',{confirm:1});toast('正在重启…')}});
+function edit(s){
+ editing=s?s.id:16;set('edittitle',s?'编辑网站':'添加网站');
+ ['name','url','host','path'].forEach(k=>$(k).value=s?s[k]:'');
+ $('enabled').checked=!s||!!s.enabled;$('details').open=!!(s&&s.host);$('consent').checked=false;
+ $('edit').hidden=false;$('catalog').hidden=true;$('name').focus()
+}
+$('add').onclick=()=>edit();$('cancel').onclick=()=>{$('edit').hidden=true;$('catalog').hidden=false};
+$('edit').onsubmit=guard(async()=>{
+ const s={id:editing,enabled:+$('enabled').checked,authorized:+$('consent').checked};
+ ['name','url','host','path'].forEach(k=>s[k]=val(k).trim());
+ if(s.host&&!s.authorized){$('details').open=true;return toast('请确认域名授权')}
+ await api('site',s);$('cancel').click();await catalog();toast('网站已保存')
+});
+async function catalog(){
+ const d=$('sites'),list=(await api('sites')).sites;d.textContent='';
+ if(!list.length)d.append(el('p','暂无入口，添加网站后会显示在导航页。'));
+ list.forEach(s=>{
+  const row=el('div'),info=el('div'),buttons=el('div');row.className='entry';
+  info.append(el('b',s.name+(s.enabled?'':' · 已停用')),el('small',s.url));
+  if(s.host)info.append(el('small','http://'+s.host+s.path));
+  buttons.append(btn('检测',async()=>{await api('check',{id:s.id});checking=s.name;set('diag',s.name+' · 检测中…')}),
+   btn('编辑',()=>edit(s)),btn(s.enabled?'停用':'启用',async()=>{
+    if(s.host&&!s.enabled&&!confirm('确认仍有权重定向 '+s.host+'？'))return;
+    await api('site',Object.assign({},s,{enabled:1-s.enabled,authorized:1}));await catalog()
+   }),btn('删除',async()=>{if(confirm('删除“'+s.name+'”及关联规则？')){await api('delete',{id:s.id});await catalog()}}));
+  row.append(info,buttons);d.append(row)
+ })
+}
+</script></html>
