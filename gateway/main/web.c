@@ -36,16 +36,70 @@ static esp_err_t refuse(httpd_req_t *r,const char *status)
     return ESP_FAIL; // also discard any remaining body
 }
 
+// All descriptors here belong to lwIP's contiguous socket range. The HTTP
+// server serializes callbacks. Refuse byte-at-a-time streams across recv calls.
+typedef struct { int64_t deadline; bool sending; unsigned peer; } io_t;
+static io_t windows[CONFIG_LWIP_MAX_SOCKETS];
+static io_t *window(int fd) { return &windows[(unsigned)fd%CONFIG_LWIP_MAX_SOCKETS]; }
+static bool in_budget(io_t *w,bool sending,int64_t now)
+{
+    if (!w->deadline || w->sending!=sending) {
+        w->deadline=now+2500000;
+        w->sending=sending;
+    }
+    return now<w->deadline;
+}
+static int receive(httpd_handle_t hd,int fd,char *buf,size_t len,int flags)
+{
+    if (!in_budget(window(fd),false,esp_timer_get_time())) return HTTPD_SOCK_ERR_FAIL;
+    int n=recv(fd,buf,len,flags);
+    return n>0 && in_budget(window(fd),false,esp_timer_get_time()) ? n : HTTPD_SOCK_ERR_FAIL;
+}
+static int transmit(httpd_handle_t hd,int fd,const char *buf,size_t len,int flags)
+{
+    if (!in_budget(window(fd),true,esp_timer_get_time())) return HTTPD_SOCK_ERR_FAIL;
+    int n=send(fd,buf,len,flags);
+    return n>0 ? n : HTTPD_SOCK_ERR_FAIL;
+}
+
+typedef struct { uint32_t until; unsigned count; } failures_t;
+typedef struct {
+    failures_t failures[256];
+    char card[6*(sizeof(((site_t *)0)->name)+sizeof(((site_t *)0)->url))+HOST_SIZE+128];
+    char body[1537];
+} web_buffers_t;
+#ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+static web_buffers_t *buffers;
+#else
+static web_buffers_t host_buffers;
+static web_buffers_t *buffers=&host_buffers;
+#endif
+static bool limited(failures_t *f,uint32_t now)
+{
+    if ((int32_t)(now-f->until)>=0) *f=(failures_t){0};
+    return f->count>=12;
+}
+static void bad_key(failures_t *f,uint32_t now)
+{
+    if (!f->count) f->until=now+15;
+    f->count++;
+}
+
 static esp_err_t lan_only(httpd_handle_t server,int fd)
 {
     struct sockaddr_in local,peer;
     socklen_t n=sizeof(local);
     if (getsockname(fd,(struct sockaddr *)&local,&n) ||
-        local.sin_addr.s_addr!=inet_addr(LAN_ADDR)) return ESP_FAIL;
+        local.sin_addr.s_addr!=inet_addr(lan_address())) return ESP_FAIL;
     n=sizeof(peer);
     if (getpeername(fd,(struct sockaddr *)&peer,&n)) return ESP_FAIL;
     uint32_t a=ntohl(peer.sin_addr.s_addr);
-    return a>0xc0a84d01 && a<0xc0a84dff ? ESP_OK : ESP_FAIL;
+    uint32_t gateway=ntohl(local.sin_addr.s_addr);
+    if (a<=gateway || a>=gateway+254) return ESP_FAIL;
+    *window(fd)=(io_t){.peer=a&255};
+    if (httpd_sess_set_recv_override(server,fd,receive)!=ESP_OK) return ESP_FAIL;
+    return httpd_sess_set_send_override(server,fd,transmit);
 }
 
 static bool authorized(httpd_req_t *r)
@@ -76,6 +130,11 @@ static char *escape(char *dst,const char *s)
     return dst;
 }
 
+static bool portal_url(const char *s)
+{
+    return !strcmp(s,"http://" LAN_ADDR "/") || !strcmp(s,"http://172.29.77.1/");
+}
+
 static esp_err_t navigation(httpd_req_t *r)
 {
     static const char intro[]=
@@ -96,11 +155,12 @@ static esp_err_t navigation(httpd_req_t *r)
     // Only this HTTP task reads or edits the site table after startup.
     for (int i=0;i<SITE_COUNT;i++) {
         site_t *s=&sites[i];
-        if (!s->enabled) continue;
+        // A rule targeting the portal must not also render a self-link.
+        if (!s->enabled || (*s->host && portal_url(s->url))) continue;
         char host[HOST_SIZE];
         int port;
         if (!target_host(s->url,host,&port)) continue;
-        static char card[6*(sizeof(s->name)+sizeof(s->url))+HOST_SIZE+128];
+        char *card=buffers->card;
         strcpy(card,"<a href=\"");
         char *d=escape(card+strlen(card),s->url);
         d+=sprintf(d,"\"><b>↗</b>");
@@ -120,11 +180,11 @@ static esp_err_t status_json(httpd_req_t *r,bool list)
     if (!out) return refuse(r,"503 Busy");
     if (list) {
         cJSON *a=cJSON_AddArrayToObject(out,"sites");
-        for (int i=0;i<SITE_COUNT;i++) {
+        for (int i=0;a && i<SITE_COUNT;i++) {
             site_t *s=&sites[i];
             if (!*s->name) continue;
             cJSON *item=cJSON_CreateObject();
-            cJSON_AddItemToArray(a,item);
+            if (!item || !cJSON_AddItemToArray(a,item)) { cJSON_Delete(item); break; }
             cJSON_AddNumberToObject(item,"id",i);
             cJSON_AddNumberToObject(item,"enabled",s->enabled);
             cJSON_AddStringToObject(item,"name",s->name);
@@ -135,8 +195,9 @@ static esp_err_t status_json(httpd_req_t *r,bool list)
     } else {
         network_info(out);
         cJSON_AddNumberToObject(out,"probe",probe_result());
+        cJSON_AddNumberToObject(out,"probeId",probe_id());
     }
-    char *data=cJSON_PrintUnformatted(out);
+    char *data=json_failed ? NULL : cJSON_PrintUnformatted(out);
     cJSON_Delete(out);
     if (!data) return refuse(r,"503 Busy");
     httpd_resp_set_type(r,"application/json");
@@ -148,8 +209,8 @@ static esp_err_t status_json(httpd_req_t *r,bool list)
 // Reject nesting before cJSON's recursive descent. The API only takes flat objects.
 static cJSON *read_object(httpd_req_t *r)
 {
-    static char buf[1537];
-    if (!r->content_len || r->content_len>=sizeof(buf)) return NULL;
+    char *buf=buffers->body;
+    if (!r->content_len || r->content_len>=sizeof(buffers->body)) return NULL;
     size_t n=0;
     int64_t end=esp_timer_get_time()+3000000;
     while (n<r->content_len) {
@@ -165,7 +226,18 @@ static cJSON *read_object(httpd_req_t *r)
         if (buf[i]=='"') quoted=!quoted;
         if (!quoted && (buf[i]=='{' || buf[i]=='[')) return NULL;
     }
-    return cJSON_ParseWithLengthOpts(buf,n+1,NULL,true);
+    cJSON *o=cJSON_ParseWithLengthOpts(buf,n+1,NULL,true);
+    if (!cJSON_IsObject(o) || cJSON_GetArraySize(o)>10) {
+        cJSON_Delete(o);
+        return NULL;
+    }
+    for (cJSON *v=o->child;v;v=v->next) {
+        if (cJSON_GetObjectItemCaseSensitive(o,v->string)!=v) {
+            cJSON_Delete(o);
+            return NULL;
+        }
+    }
+    return o;
 }
 
 static int edit_site(cJSON *o,bool remove)
@@ -193,6 +265,12 @@ static int edit_site(cJSON *o,bool remove)
 
 static int command(const char *uri,cJSON *o)
 {
+    if (!strcmp(uri,"/api/key")) {
+        const char *key=field(o,"newKey");
+        if (!key || strlen(key)!=32 || strspn(key,"0123456789abcdef")!=32 ||
+            !strcmp(key,admin_key) || number(o,"confirm",1)!=1) return 400;
+        return rotate_key(key) ? 200 : 500;
+    }
     if (!strcmp(uri,"/api/reboot")) {
         if (number(o,"confirm",1)!=1) return 400;
         request_restart();
@@ -221,7 +299,9 @@ static int command(const char *uri,cJSON *o)
 
 static esp_err_t handle(httpd_req_t *r)
 {
+    json_failed=false;
     char host[HOST_SIZE+3];
+    if (r->method==HTTP_GET && r->content_len) return refuse(r,"400 Bad Request");
     httpd_resp_set_hdr(r,"Cache-Control","no-store");
     httpd_resp_set_hdr(r,"Referrer-Policy","no-referrer");
     httpd_resp_set_hdr(r,"X-Content-Type-Options","nosniff");
@@ -230,9 +310,14 @@ static esp_err_t handle(httpd_req_t *r)
         return refuse(r,"400 Bad Host");
     char *port=strchr(host,':');
     if (port && !strcmp(port,":80")) *port=0;
-    if (strcmp(host,LAN_ADDR)) {
+    if (strcmp(host,lan_address())) {
         const char *url=r->method==HTTP_GET ? redirect_for(sites,host,r->uri) : NULL;
         if (!url) return refuse(r,"404 Not Found");
+        char local[40];
+        if (portal_url(url)) {
+            snprintf(local,sizeof(local),"http://%s/",lan_address());
+            url=local;
+        }
         httpd_resp_set_status(r,"302 Found");
         httpd_resp_set_hdr(r,"Location",url);
         return httpd_resp_sendstr(r,"Redirect");
@@ -243,30 +328,49 @@ static esp_err_t handle(httpd_req_t *r)
         return httpd_resp_sendstr(r,admin_html);
     }
     if (strncmp(r->uri,"/api/",5)) return refuse(r,"404 Not Found");
-    if (!authorized(r)) return refuse(r,"401 Unauthorized");
+    failures_t *peer=&buffers->failures[window(httpd_req_to_sockfd(r))->peer];
+    uint32_t now=(uint32_t)(esp_timer_get_time()/1000000);
+    if (limited(peer,now)) return refuse(r,"429 Too Many Requests");
+    if (!authorized(r)) {
+        bad_key(peer,now);
+        return refuse(r,"401 Unauthorized");
+    }
+    peer->count=0;
+    claim_admin();
     if (r->method==HTTP_GET) {
         if (!strcmp(r->uri,"/api/status")) return status_json(r,false);
         if (!strcmp(r->uri,"/api/sites")) return status_json(r,true);
         return refuse(r,"404 Not Found");
     }
     cJSON *obj=read_object(r);
+    memset(buffers->body,0,sizeof(buffers->body));
+    if (json_failed) { cJSON_Delete(obj);return refuse(r,"503 Busy"); }
     if (!obj) return refuse(r,"400 Bad Request");
     int code=command(r->uri,obj);
     cJSON_Delete(obj);
     if (code!=200) return refuse(r,code==409?"409 Busy":code==500?"500 Storage Error":
                                   code==404?"404 Not Found":"400 Bad Request");
     httpd_resp_set_type(r,"application/json");
+    if (!strcmp(r->uri,"/api/check")) {
+        char reply[64];
+        snprintf(reply,sizeof(reply),"{\"ok\":true,\"probeId\":%u}",probe_id());
+        return httpd_resp_sendstr(r,reply);
+    }
     return httpd_resp_sendstr(r,"{\"ok\":true}");
 }
 
 void web_start(void)
 {
+#ifdef ESP_PLATFORM
+    buffers=heap_caps_calloc(1,sizeof(*buffers),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    ESP_ERROR_CHECK(buffers ? ESP_OK : ESP_ERR_NO_MEM);
+#endif
     httpd_config_t cfg=HTTPD_DEFAULT_CONFIG();
     cfg.stack_size=9216;
     cfg.max_open_sockets=7;
     cfg.lru_purge_enable=true;
-    cfg.recv_wait_timeout=3;
-    cfg.send_wait_timeout=3;
+    cfg.recv_wait_timeout=1;
+    cfg.send_wait_timeout=1;
     cfg.open_fn=lan_only;
     cfg.uri_match_fn=httpd_uri_match_wildcard;
     httpd_handle_t server=NULL;

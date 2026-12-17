@@ -1,5 +1,9 @@
-67 route checks passed
-Ingress hook checks passed
+1089 route checks passed
+Ingress, DHCP hooks and diagnostic address boundaries passed
 Synthetic analysis tool checks passed
+Storage, event ordering, timeouts, rollback and subnet selection passed
+LAN conflict: http://172.29.77.1/admin
+Controller: live leases, DNS, NAPT, rollback, AP restart and memory pressure passed
 HeadlessChrome/80.0.3987.0
+Controlled entry -> owner HTTP 302 -> navigation -> SparkLight URL and Example URL passed (offline fixtures)
 UI checks passed

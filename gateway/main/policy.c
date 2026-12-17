@@ -99,3 +99,8 @@ const char *redirect_for(const site_t *list, const char *host, const char *path)
     }
     return NULL;
 }
+
+void initial_site(site_t *first)
+{
+    *first=(site_t){.name="讯飞星光",.url="https://www.sparklight.cn/",.enabled=1};
+}

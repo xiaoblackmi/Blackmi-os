@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+export ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1
 cd "$(dirname "$0")/.."
 : "${IDF_PATH:?path to ESP-IDF 5.5.5}"
 CJSON="$IDF_PATH/components/json/cJSON"
@@ -13,3 +14,6 @@ cc -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter -Werror -no-pie -fsanit
 python3 tests/routes.py
 python3 tests/ingress.py
 python3 tests/tools.py
+cc -Imain -std=gnu11 -g -O1 -Wall -Wextra -Werror -no-pie -fsanitize=address,undefined tests/recovery.c main/storage.c -o build/host/recovery
+build/host/recovery
+python3 tests/controller.py

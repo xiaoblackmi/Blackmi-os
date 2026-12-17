@@ -39,3 +39,8 @@ static int httpd_req_get_hdr_value_str(httpd_req_t *r,const char *k,char *s,size
     if(strlen(v)>=n)return -1;
     strcpy(s,v);return 0;
 }
+#define CONFIG_LWIP_MAX_SOCKETS 16
+#define HTTPD_SOCK_ERR_FAIL (-1)
+static int httpd_req_to_sockfd(httpd_req_t *r){return 1;}
+static int httpd_sess_set_recv_override(httpd_handle_t h,int fd,int (*fn)(httpd_handle_t,int,char*,size_t,int)){return 0;}
+static int httpd_sess_set_send_override(httpd_handle_t h,int fd,int (*fn)(httpd_handle_t,int,const char*,size_t,int)){return 0;}

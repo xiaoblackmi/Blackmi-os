@@ -16,3 +16,4 @@ bool valid_domain(const char *s);
 bool valid_site(const site_t *s, const site_t *list, int index);
 bool target_host(const char *url, char *host, int *port);
 const char *redirect_for(const site_t *list, const char *host, const char *path);
+void initial_site(site_t *first);

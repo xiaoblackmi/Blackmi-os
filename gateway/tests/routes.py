@@ -60,6 +60,21 @@ for i in range(16):put(name='界'*16,host='',path='',url='https://example.org/'+
 put(409)
 assert len(json.loads(req('/api/sites')['body'])['sites'])==16
 assert req()['body'].count('<a href=')==16
+req('/api/reboot',400,'{"confirm":1,"confirm":0}')
+req('/api/status',404,host='www.iflytek.com')
+req('/',404,host='www.iflytek.com')
+new='aa55'*8
+req('/api/key',400,{'confirm':1,'newKey':'x'})
+req('/api/key',500,{'confirm':1,'newKey':new},fail=1)
+req('/api/status')
+req('/api/key',200,{'confirm':1,'newKey':new})
+req('/api/status',401)
+req('/api/status',key=new)
+for i in range(1000):
+    r=req('/api/sites' if i%2 else '/api/status',key=new)
+    assert len(json.loads(r['body'])['sites'])==16 if i%2 else json.loads(r['body'])['online']==1
+for i in range(12):req('/api/status',401,key='0'*32)
+req('/api/status',429,key=new)
 p.stdin.close()
 assert p.wait()==0
 print(n,'route checks passed')

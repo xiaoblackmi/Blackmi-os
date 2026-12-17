@@ -5,12 +5,18 @@ static site_t table[SITE_COUNT];
 site_t *sites=table;
 static bool fail;
 static int scans;
+bool json_failed;
+static unsigned id;
+unsigned probe_id(void){return id;}
+void claim_admin(void){}
+const char *lan_address(void){return LAN_ADDR;}
+bool rotate_key(const char *next){if (fail) return false;memcpy(admin_key,next,33);return true;}
 bool persist(const char *key,const void *data,size_t len){return !fail;}
 bool request_scan(void){scans++;return true;}
 bool set_profile(profile_t *p,bool ap){return p->ssid[0] && (!ap || p->limit<=15);}
 void request_restart(void){}
 int probe_result(void){return -2;}
-bool probe_start(const char *url){return true;}
+bool probe_start(const char *url){id++;return true;}
 void network_info(cJSON *out){
     cJSON *snap=cJSON_Parse("{\"online\":1,\"ap\":\"Blackmi Gateway\",\"limit\":10,\"ssid\":\"Test\",\"ip\":\"192.0.2.1\",\"channel\":6,\"dns\":\"192.0.2.2\",\"dual\":0,\"logs\":[\"mock\"],\"clients\":3,\"heap\":23572,\"min\":22560,\"largest\":12000,\"psram\":8213555,\"psramTotal\":8388608,\"cpu\":5,\"uptime\":45222,\"rssi\":-55,\"napt\":1,\"apKbps\":222,\"staKbps\":556,\"drop\":0,\"saved\":1}");
     while(snap->child){
@@ -23,6 +29,16 @@ void network_info(cJSON *out){
 }
 int main(void)
 {
+    if (getenv("FRESH_BOARD")) initial_site(sites);
+    io_t budget={0};
+    assert(in_budget(&budget,false,100));
+    assert(in_budget(&budget,false,2499999));
+    assert(!in_budget(&budget,false,2500100));
+    assert(in_budget(&budget,true,3000000));
+    assert(!in_budget(&budget,true,5500001));
+    failures_t a={0};
+    for (int i=0;i<12;i++) bad_key(&a,10);
+    assert(limited(&a,24) && !limited(&a,25));
     char line[65536];
     while(fgets(line,sizeof(line),stdin)){
         cJSON *in=cJSON_Parse(line);

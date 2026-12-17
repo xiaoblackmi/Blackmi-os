@@ -2,8 +2,10 @@
 from pathlib import Path
 from subprocess import run
 src=Path('main/gateway.c').read_text()
-start=src.index('int gateway_ingress(')
-hook=src[start:src.index('\n}',start)+2]
+start=src.index('void gateway_dns_option(')
+hook=src[start:src.index('\n}',src.index('int gateway_ingress('))+2]
+probe=Path('main/probe.c').read_text()
+hook+='\n'+probe[probe.index('static bool public_address('):probe.index('static int check(')]
 target=Path('build/host')
 target.mkdir(exist_ok=True,parents=True)
 code=r'''
@@ -17,11 +19,14 @@ code=r'''
 struct netif {int id;} local,uplink;
 struct netif *ap_if=&local,*sta_if=&uplink;
 static atomic_bool forwarding;
-static atomic_uint sta_bytes,ap_bytes,dropped;
+#include "../../main/link.h"
+static atomic_uint sta_bytes,ap_bytes,dropped,resolver,lan=LAN_PRIMARY;
 struct pbuf {unsigned len,tot_len; void *payload;};
-struct ip_hdr {uint8_t vhl,tos; uint16_t len,id,offset; uint8_t ttl,proto; uint16_t sum; uint32_t src;struct {uint32_t addr;} dest;};
+struct ip_hdr {uint8_t vhl,tos; uint16_t len,id,offset; uint8_t ttl,proto; uint16_t sum; struct {uint32_t addr;} src;struct {uint32_t addr;} dest;};
 #define IP_HLEN 20
 #define IP_OFFMASK 8191
+#define IP_MF 8192
+#define IPH_LEN(h) ((h)->len)
 #define IPH_PROTO(h) ((h)->proto)
 #define IPH_OFFSET(h) ((h)->offset)
 #define IPH_HL_BYTES(h) (((h)->vhl&15)*4u)
@@ -36,6 +41,8 @@ static int run(struct netif *in,const char *dest,int port,int length,int ihl){
     struct pbuf buf={length,length,(unsigned char*)packet};
     packet->vhl=0x40|ihl;
     packet->proto=6;
+    packet->len=htons(length);
+    packet->src.addr=inet_addr(in==ap_if?"192.168.77.44":"203.0.113.2");
     packet->dest.addr=inet_addr(dest);
     ((uint8_t*)buf.payload)[ihl*4+2]=port>>8;
     ((uint8_t*)buf.payload)[ihl*4+3]=port;
@@ -57,7 +64,46 @@ int main(void){
     assert(sta_bytes==40 && ap_bytes==120 && dropped==5);
     for(int len=0;len<=80;len++)for(int ihl=5;ihl<16;ihl++)
         assert(run(sta_if,"192.0.2.2",80,len,ihl));
-    puts("Ingress hook checks passed");
+    uint8_t b[8]={0};
+    uint8_t *d=b;
+    gateway_dns_option(ap_if,2,&d);assert(d==b);
+    resolver=inet_addr("192.0.2.2");
+    gateway_dns_option(sta_if,5,&d);assert(d==b);
+    gateway_dns_option(ap_if,6,&d);assert(d==b);
+    gateway_dns_option(ap_if,5,&d);
+    uint8_t option[]={6,4,192,0,2,2};
+    assert(d==b+6 && !memcmp(b,option,6));
+    forwarding=false;d=b;
+    gateway_dns_option(ap_if,2,&d);assert(d==b);
+    forwarding=true;
+    resolver=inet_addr("192.0.2.3");
+    gateway_dns_option(ap_if,2,&d);assert(d==b+6 && b[5]==3);
+    struct ip_hdr pkt[3]={0};
+    struct pbuf p={40,40,pkt};
+    pkt->vhl=0x45;pkt->proto=17;pkt->len=htons(40);
+    pkt->dest.addr=UINT32_MAX;
+    ((uint8_t *)pkt)[23]=67;
+    assert(!gateway_ingress(&p,ap_if));
+    pkt->dest.addr=inet_addr("192.0.2.33");
+    assert(gateway_ingress(&p,ap_if)); // off-subnet source
+    pkt->src.addr=inet_addr("192.168.77.44");
+    assert(!gateway_ingress(&p,ap_if)); // outbound UDP
+    pkt->offset=htons(IP_MF);
+    assert(gateway_ingress(&p,ap_if));
+    pkt->offset=0;pkt->proto=1;
+    assert(!gateway_ingress(&p,ap_if)); // ICMP
+    pkt->proto=6;pkt->len=htons(39);
+    assert(gateway_ingress(&p,ap_if)); // clipped transport header
+    lan=LAN_BACKUP;
+    assert(run(sta_if,"172.29.77.1",443,40,5));
+    const char *blocked[]={"0.1.2.3","10.0.0.8","100.64.0.0","100.127.255.255","127.0.0.1",
+        "169.254.2.1","172.31.0.1","192.168.77.1","192.0.2.1","198.18.0.0","198.19.255.255",
+        "198.51.100.2","203.0.113.1","224.0.0.1","255.255.255.255"};
+    for (unsigned i=0;i<sizeof(blocked)/sizeof(*blocked);i++)
+        assert(!public_address(ntohl(inet_addr(blocked[i]))));
+    assert(public_address(ntohl(inet_addr("198.20.0.1"))));
+    assert(public_address(ntohl(inet_addr("1.1.1.1"))));
+    puts("Ingress, DHCP hooks and diagnostic address boundaries passed");
 }
 '''
 (target/'hook.c').write_text(code)

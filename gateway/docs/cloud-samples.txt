@@ -1,3 +1,10 @@
-https://iflytek.com/ 503 text/plain 91 0 redirects=0
-https://example.org/ 206 text/html; charset=utf-8 577 0 redirects=0
-https://www.w3schools.com/html/mov_bbb.mp4 206 video/mp4 1024 0 redirects=0
+V1.0.1 | Linux cloud egress via proxy | curl | no credentials | normal TLS verification
+Point-in-time observations only. No ESP32, Android, WebView, account session or playback.
+GET http://www.iflytek.com/ -> 301 Location https://www.iflytek.com/
+GET https://www.iflytek.com/ -> 301 Location https://www.iflytek.com/en/
+GET https://www.iflytek.com/en/ -> 200 HTML 151623 B, HTTPS Strict-Transport-Security max-age=31536000
+Static HTML inspection only. No observed direct anchor to www.sparklight.cn or 192.168.77.1.
+GET https://www.sparklight.cn/ -> 200 HTML 167040 B, title 星光教师智能体
+GET https://example.org/ -> 200 HTML 577 B, title Example Domain
+GET https://www.bilibili.com/ -> 200 HTML 1374 B, title 验证码_哔哩哔哩
+GET https://www.w3schools.com/html/mov_bbb.mp4 Range bytes=0-1023 -> 206 video/mp4 1024 B
