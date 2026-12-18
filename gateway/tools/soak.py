@@ -11,7 +11,7 @@ def run(args):
         start=next_sample=time.monotonic()
         while True:
             t=time.time()
-            conn=http.client.HTTPConnection('192.168.77.1',timeout=6)
+            conn=http.client.HTTPConnection(args.gateway,timeout=6)
             try:
                 conn.request('GET','/api/status',headers={'X-Admin-Key':key})
                 r=conn.getresponse()
@@ -39,6 +39,7 @@ def summarize(path):
 if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('csv',type=Path)
+    p.add_argument('--gateway',choices=['192.168.77.1','172.29.77.1'],default='192.168.77.1')
     p.add_argument('--hours',type=float,default=24)
     p.add_argument('--interval',type=int,default=60)
     p.add_argument('--report',action='store_true')

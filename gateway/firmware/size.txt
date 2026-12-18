@@ -1,17 +1,18 @@
-                           Memory Type Usage Summary                            
-┏━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┓
-┃ Memory            ┃              ┃          ┃                ┃               ┃
-┃ Type/Section      ┃ Used [bytes] ┃ Used [%] ┃ Remain [bytes] ┃ Total [bytes] ┃
-┡━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━┩
-│ Flash             │       792454 │          │                │               │
-│    .text          │       660154 │          │                │               │
-│    .rodata        │       131776 │          │                │               │
-│    .init_array    │          268 │          │                │               │
-│    .appdesc       │          256 │          │                │               │
-│ HP SRAM           │       141440 │    44.07 │         179488 │        320928 │
-│    .text          │        90708 │    28.26 │                │               │
-│    .bss           │        33408 │    10.41 │                │               │
-│    .data          │        17324 │      5.4 │                │               │
-│ LP SRAM           │           24 │     0.15 │          16360 │         16384 │
-│    .rtc_reserved  │           24 │     0.15 │                │               │
-└───────────────────┴──────────────┴──────────┴────────────────┴───────────────┘
+                            Memory Type Usage Summary
++--------------------------------------------------------------------------------+
+| Memory Type/Section | Used [bytes] | Used [%] | Remain [bytes] | Total [bytes] |
+|---------------------+--------------+----------+----------------+---------------|
+| Flash               |       806932 |          |                |               |
+|    .text            |       670560 |          |                |               |
+|    .rodata          |       135848 |          |                |               |
+|    .init_array      |          268 |          |                |               |
+|    .appdesc         |          256 |          |                |               |
+| HP SRAM             |       132488 |    41.28 |         188440 |        320928 |
+|    .text            |        90708 |    28.26 |                |               |
+|    .bss             |        24456 |     7.62 |                |               |
+|    .data            |        17324 |      5.4 |                |               |
+| LP SRAM             |           24 |     0.15 |          16360 |         16384 |
+|    .rtc_reserved    |           24 |     0.15 |                |               |
++--------------------------------------------------------------------------------+
+Total image size: 914696 bytes (.bin may be padded larger)
+Note: The reported total sizes may be smaller than those in the technical reference manual due to reserved memory and application configuration. The total flash size available for the application is not included by default, as it cannot be reliably determined due to the presence of other data like the bootloader, partition table, and application partition size.

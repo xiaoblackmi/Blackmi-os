@@ -8,22 +8,27 @@
 #include <string.h>
 
 // One admin-requested DNS + TCP check at a time. Never fetch a URL or follow redirects.
-typedef struct { char host[HOST_SIZE]; int port; } check_t;
+typedef struct { char host[HOST_SIZE]; int port; unsigned generation; } check_t;
 static QueueHandle_t work;
+static unsigned serial;
 static atomic_int result; // -1 pending, -2 DNS, -3 address policy, -4 TCP, -5 local
 static bool public_address(uint32_t a)
 {
     return (a>>24) && (a>>24)!=10 && (a>>24)!=127 && (a>>22)!=0x191 &&
         (a>>16)!=0xa9fe && (a>>20)!=0xac1 && (a>>16)!=0xc0a8 &&
-        (a>>16)!=0xc000 && (a>>15)!=0x18c24 && (a>>24)<224;
+        (a>>8)!=0xc00000 && (a>>8)!=0xc00002 &&
+        (a>>8)!=0xc05863 && (a&0xfffe0000u)!=0xc6120000u && (a>>8)!=0xc63364 &&
+        (a>>8)!=0xcb0071 && (a>>24)<224;
 }
 
 static int check(const check_t *job)
 {
+    if (!link_ready() || job->generation!=network_generation()) return -6;
     struct addrinfo *answers=NULL,hints={.ai_family=AF_INET,.ai_socktype=SOCK_STREAM};
     if (getaddrinfo(job->host,NULL,&hints,&answers) || !answers) return -2;
     struct sockaddr_in address=*(struct sockaddr_in *)answers->ai_addr;
     freeaddrinfo(answers);
+    if (!link_ready() || job->generation!=network_generation()) return -6;
     if (!public_address(ntohl(address.sin_addr.s_addr))) return -3;
     address.sin_port=htons(job->port);
     int fd=socket(AF_INET,SOCK_STREAM,0);
@@ -50,7 +55,10 @@ static int check(const check_t *job)
 static void worker(void *arg)
 {
     check_t job;
-    while (xQueueReceive(work,&job,portMAX_DELAY)==pdTRUE) result=check(&job);
+    while (xQueueReceive(work,&job,portMAX_DELAY)==pdTRUE) {
+        int rc=check(&job);
+        result=link_ready() && job.generation==network_generation() ? rc : -6;
+    }
 }
 
 bool probe_start(const char *url)
@@ -66,9 +74,13 @@ bool probe_start(const char *url)
             return false;
         }
     }
+    job.generation=network_generation();
+    serial++;
     result=-1;
     if (xQueueSend(work,&job,0)!=pdTRUE) { result=-5; return false; }
     return true;
 }
 
 int probe_result(void) { return result; }
+
+unsigned probe_id(void) {return serial;}

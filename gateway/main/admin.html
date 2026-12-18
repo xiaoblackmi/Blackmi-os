@@ -36,16 +36,17 @@ footer{text-align:center;margin:5px 0 20px;color:#717989;font-size:12px}
 <div id="account" hidden><span id="health">读取中</span><button class="quiet" id="logout">退出</button></div></div></header>
 <main class="wrap">
 <form class="panel" id="login">
-<h1>管理网关</h1><p>连接设备热点，在可信环境中输入串口显示的管理密钥。</p>
+<h1>管理网关</h1><p>仅在可信热点内管理。首次登录前请保存串口密钥，登录后重启不再显示。</p>
 <input type="password" autocomplete="off" maxlength="32" id="key" aria-label="管理密钥" placeholder="32 位管理密钥" required>
 <button class="primary">登录</button></form>
 <div id="app" hidden>
 <nav><h1 id="title">网关概览</h1><div id="tabs"><button class="on">概览</button><button>网络</button><button>网站</button></div></nav>
 <section>
+<p id="storage" hidden>存储异常，部分更改可能未保存。请检查近期事件，保留现有配置备份。</p>
 <div class="grid">
 <div class="panel"><h2>网络状态</h2><dl id="net"></dl></div>
 <div class="panel"><h2>设备资源</h2><dl id="mem"></dl></div></div>
-<div class="panel"><div class="row"><h2>近期事件</h2><button class="danger" id="reboot">安全重启</button></div><pre id="logs"></pre></div>
+<div class="panel"><div class="row"><h2>近期事件</h2><button id="rotate">更换密钥</button><button class="danger" id="reboot">安全重启</button></div><pre id="logs"></pre></div>
 </section>
 <section hidden><div class="grid">
 <form class="panel" id="sta">
@@ -53,7 +54,7 @@ footer{text-align:center;margin:5px 0 20px;color:#717989;font-size:12px}
 <p id="current"></p><div id="scanlist"></div>
 <label>网络名称<input id="ssid" required maxlength="32" autocomplete="off"></label>
 <label>密码 · 8–63 位 ASCII，开放网络留空<input id="pwd" type="password" maxlength="63" autocomplete="new-password"></label>
-<p>取得有效 IP 后自动保存。更换上游可能导致热点短暂断开。</p>
+<p>取得有效 IP 后自动保存。新配置连续失败两次会恢复已保存网络。网段冲突时请按热点网关地址重新登录。</p>
 <div class="row"><button type="button" id="forget" class="quiet">忘记网络</button><button class="primary">连接</button></div></form>
 <form class="panel" id="ap"><h2>本地热点</h2>
 <label>热点名称<input id="apname" required maxlength="32"></label>
@@ -61,32 +62,39 @@ footer{text-align:center;margin:5px 0 20px;color:#717989;font-size:12px}
 <label>接入上限（1–15）<input type="number" id="limit" required min="1" max="15"></label>
 <label>无线频段<select id="dual"><option value="0">仅 2.4 GHz · 兼容模式</option><option value="1">2.4 / 5 GHz · 自动</option></select></label>
 <p>热点跟随上游信道。变更频段会重启，旧设备可能无法连接 5 GHz。</p>
-<div class="row"><span>192.168.77.1</span><button class="primary">应用更改</button></div>
+<div class="row"><span id="lan"></span><button class="primary">应用更改</button></div>
 </form></div></section>
 <section hidden>
+<form id="fixedentry" class="panel">
+<div class="row"><h2>固定入口</h2><span id="entrystate"></span></div>
+<p>平板的唯一入口 <b>http://www.iflytek.com/</b> 到达本网关后，将直接转到下方目标。仅匹配该域名和根路径；保存即生效，无需重启或重新烧录。</p>
+<label>目标 URL<input id="entryurl" type="url" required placeholder="https://www.sparklight.cn/" maxlength="384"></label>
+<label><input type="checkbox" id="entryon" checked>启用固定入口跳转</label>
+<div class="row"><p>仅支持 HTTP / HTTPS 默认端口。目标不能是固定入口自身。</p><button class="primary">保存入口</button></div>
+</form>
 <form id="edit" class="panel" hidden>
 <div class="row"><h2 id="edittitle">添加网站</h2><button type="button" class="quiet" id="cancel">取消</button></div>
 <label>显示名称<input id="name" required maxlength="48"></label>
-<label>目标 URL<input id="url" type="url" required placeholder="https://example.org/" maxlength="384"></label>
+<label>目标 URL<input id="url" type="url" required placeholder="https://www.sparklight.cn/" maxlength="384"></label>
 <label><input type="checkbox" id="enabled" checked>启用入口</label>
 <details id="details"><summary>授权 HTTP 重定向（可选）</summary>
 <p>仅填写已由所有者指向本机的专用域名。只匹配完整路径，不含查询参数。清空下方两项可移除规则。</p>
-<label>授权域名<input id="host" placeholder="go.example.org" maxlength="127"></label>
+<button type="button" id="portal">填入本机导航地址</button><label>授权域名<input id="host" placeholder="go.example.org" maxlength="127"></label>
 <label>路径<input id="path" placeholder="/start" maxlength="128"></label>
 <label><input type="checkbox" id="consent">我拥有该域名或已获明确授权</label></details>
 <div class="row"><p>只支持 HTTP / HTTPS 默认端口。</p><button class="primary">保存</button></div></form>
-<div class="panel" id="catalog"><div class="row"><a href="/" target="_blank" rel="noopener">打开导航页 ↗</a><button class="primary" id="add">＋ 添加网站</button></div>
-<p>最多 16 个入口。检测使用网关的 DNS 和 TCP，实际页面和业务请在终端打开验证。</p>
+<div class="panel" id="catalog"><div class="row"><a href="/">打开导航页 ↗</a><button class="primary" id="add">＋ 添加网站</button></div>
+<p>仅处理已到达本机的授权 HTTP 请求，不能替换第三方页面。最多 16 个入口。检测使用网关的 DNS 和 TCP，实际页面和业务请在终端打开验证。</p>
 <p id="diag"></p><div id="sites"></div></div>
 </section>
 </div>
-<footer>Blackmi Gateway &nbsp; 1.0 &nbsp; · &nbsp; ESP32-C5</footer>
+<footer>Blackmi Gateway &nbsp; V1.0.3 &nbsp; · &nbsp; ESP32-C5</footer>
 </main>
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), val=id=>$(id).value, set=(id,s)=>$(id).textContent=s;
-let key='',timer,active=false,first=true,scanSeq=-1,editing=16,checking='',busy=false;
+let key='',timer,active=false,first=true,scanSeq=-1,editing=16,checking=null,busy=false,rotating=false;
 function toast(msg){set('toast',msg);$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,4400)}
 function logout(){key='';location.reload()}
 async function api(path,body){
@@ -95,20 +103,29 @@ async function api(path,body){
   const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'X-Admin-Key':key,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:c.signal,cache:'no-store'});
   if(!r.ok){
    if(r.status===401&&active)logout();
-   throw Error(({400:'请检查字段、字节长度、密码及规则冲突',401:'管理密钥不正确',409:'任务繁忙或网站数量已达上限',500:'保存失败，请检查存储空间'})[r.status]||'请求失败 '+r.status)
+   throw Error(({400:'请检查字段、字节长度、密码及规则冲突',401:'管理密钥不正确',409:'任务繁忙或网站数量已达上限',429:'尝试过于频繁，请等待 15 秒',503:'资源不足，请稍后重试',500:'保存失败，请检查存储空间'})[r.status]||'请求失败 '+r.status)
   }
   return await r.json()
  }finally{clearTimeout(t)}
 }
-function guard(fn){return async e=>{if(e)e.preventDefault();try{await fn()}catch(err){toast(err.message||'请求失败')}}}
+function guard(fn){
+ let pending=false;
+ return async e=>{
+  if(e)e.preventDefault();
+  if(pending)return;
+  pending=true;
+  try{await fn()}catch(err){toast(err.message||'请求失败')}finally{pending=false}
+ }
+}
 function el(tag,s){const e=document.createElement(tag);if(s!==undefined)e.textContent=s;return e}
 function btn(s,fn){const b=el('button',s);b.onclick=guard(fn);b.type='button';return b}
 function draw(id,rows){const d=$(id);d.textContent='';rows.forEach(row=>{const a=el('div');a.append(el('dt',row[0]),el('dd',row[1]));d.append(a)})}
 const kb=n=>(n/1024).toFixed(1)+' KB',mb=n=>(n/1048576).toFixed(2)+' MB';
 function render(s,rtt){
+ set('lan',s.lan||location.hostname);$('storage').hidden=!s.storageError;
  $('health').className=s.online?'ok':'';set('health',s.online?'已获 IP':'上游离线');
  const ch=s.channel?(s.channel>14?'5':'2.4')+' GHz · CH '+s.channel:'—';
- draw('net',[['在线终端',s.clients+' / '+s.limit],['上游',s.ssid||'未配置'],['信号与信道',(s.rssi?s.rssi+' dBm · ':'')+ch],['上游 IPv4',s.ip||'—'],['DHCP DNS',s.dns||'—'],['NAPT',s.napt?(s.online?'已开启':'等待上游'):'未开启'],['AP / STA 入站',(s.apKbps/1000).toFixed(2)+' / '+(s.staKbps/1000).toFixed(2)+' Mbps'],['管理请求耗时',rtt+' ms']]);
+ draw('net',[['在线终端',s.clients+' / '+s.limit],['上游',s.ssid||'未配置'],['信号与信道',(s.rssi?s.rssi+' dBm · ':'')+ch],['上游 IPv4',s.ip||'—'],['DHCP DNS',s.dns||'—'],['NAPT',s.napt?'已开启':s.online?'等待资源':'等待上游'],['AP / STA 入站',(s.apKbps/1000).toFixed(2)+' / '+(s.staKbps/1000).toFixed(2)+' Mbps'],['管理请求耗时',rtt+' ms']]);
  draw('mem',[['CPU 使用率',s.cpu+'%'],['内部空闲',kb(s.heap)],['最低空闲',kb(s.min)],['最大连续块',kb(s.largest)],['PSRAM 空闲',mb(s.psram)],['PSRAM 总量',mb(s.psramTotal)],['策略丢包',s.drop],['运行时间',Math.floor(s.uptime/3600)+' 时 '+Math.floor(s.uptime%3600/60)+' 分 '+s.uptime%60+' 秒']]);
  set('logs',s.logs.join('\n'));set('current',(s.ssid||'暂无上游')+(s.saved?'':' · 尚未保存'));
  if(first){$('ssid').value=s.ssid;$('apname').value=s.ap;$('limit').value=s.limit;$('dual').value=s.dual;first=false}
@@ -119,13 +136,14 @@ function render(s,rtt){
   scanSeq=s.seq
  }
  $('scan').disabled=!!s.scanning;set('scan',s.scanning?'扫描中…':'扫描网络');
- if(checking&&s.probe!==-1){
-  const errors={'-2':'DNS 解析失败','-3':'仅检测公网 IPv4','-4':'TCP 超时或拒绝连接','-5':'本机套接字异常'};
-  set('diag',checking+' · '+(errors[s.probe]||'TCP 已连接，耗时 '+s.probe+' ms'));checking=''
+ if(checking&&s.probeId>checking.id){set('diag','已有更新的检测任务，请重新检测');checking=null}
+ if(checking&&s.probeId===checking.id&&s.probe!==-1){
+  const errors={'-2':'DNS 解析失败','-3':'仅检测公网 IPv4','-4':'TCP 超时或拒绝连接','-5':'本机套接字异常','-6':'上游未就绪或检测期间网络已变化'};
+  set('diag',checking.name+' · '+(errors[s.probe]||'TCP 已连接，耗时 '+s.probe+' ms'));checking=null
  }
 }
 async function refresh(){
- if(busy)return;
+ if(busy||rotating)return;
  busy=true;
  try{const t=performance.now(),s=await api('status');render(s,Math.round(performance.now()-t))}
  catch(err){set('health','网关失联');$('health').className='';if(!active)throw err}finally{busy=false}
@@ -150,7 +168,22 @@ $('ap').onsubmit=guard(async()=>{
  if(!confirm('热点会断开。请记好新设置并重新连接。'))return;
  await api('ap',{ssid:val('apname'),password:val('appwd'),limit:+val('limit'),dual:+val('dual')});$('appwd').value='';toast('热点更新已提交，请重新连接')
 });
+$('rotate').onclick=guard(async()=>{
+ if(busy||rotating)return toast('请等本次刷新完成');
+ if(!window.crypto||!crypto.getRandomValues)return toast('请用支持安全随机数的管理设备');
+ const bytes=crypto.getRandomValues(new Uint8Array(16));
+ const next=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ if(!confirm('请在可信环境中先保存新密钥。确认后旧密钥失效。\n\n'+next))return;
+ rotating=true;
+ try{await api('key',{newKey:next,confirm:1});key=next;toast('已更换管理密钥')}finally{rotating=false}
+});
+$('portal').onclick=()=>{$('url').value=location.origin+'/'};
 $('reboot').onclick=guard(async()=>{if(confirm('确认重启？所有终端将暂时离线。')){await api('reboot',{confirm:1});toast('正在重启…')}});
+$('fixedentry').onsubmit=guard(async()=>{
+ if(!$('entryon').checked&&!confirm('停用后，固定入口将不再跳转。确认停用？'))return;
+ await api('entry',{url:val('entryurl').trim(),enabled:+$('entryon').checked});
+ await catalog();toast('固定入口已保存，立即生效')
+});
 function edit(s){
  editing=s?s.id:16;set('edittitle',s?'编辑网站':'添加网站');
  ['name','url','host','path'].forEach(k=>$(k).value=s?s[k]:'');
@@ -165,13 +198,19 @@ $('edit').onsubmit=guard(async()=>{
  await api('site',s);$('cancel').click();await catalog();toast('网站已保存')
 });
 async function catalog(){
+ const e=(await api('entry')).entry;
+ $('entryurl').value=e.url;$('entryon').checked=!!e.enabled;
+ set('entrystate',e.enabled?'已启用 · 立即生效':'已停用');
  const d=$('sites'),list=(await api('sites')).sites;d.textContent='';
  if(!list.length)d.append(el('p','暂无入口，添加网站后会显示在导航页。'));
  list.forEach(s=>{
   const row=el('div'),info=el('div'),buttons=el('div');row.className='entry';
   info.append(el('b',s.name+(s.enabled?'':' · 已停用')),el('small',s.url));
   if(s.host)info.append(el('small','http://'+s.host+s.path));
-  buttons.append(btn('检测',async()=>{await api('check',{id:s.id});checking=s.name;set('diag',s.name+' · 检测中…')}),
+  const local=s.host&&['http://192.168.77.1/','http://172.29.77.1/'].indexOf(s.url)!==-1;
+  if(local)info.append(el('small','本机导航规则 · 使用当前网关地址'));
+  buttons.append(btn(local?'本机':'检测',async()=>{if(local)return toast('已连接本机，请从授权入口单独验证跳转');
+   const task=await api('check',{id:s.id});checking={id:task.probeId,name:s.name};set('diag',s.name+' · 检测中…')}),
    btn('编辑',()=>edit(s)),btn(s.enabled?'停用':'启用',async()=>{
     if(s.host&&!s.enabled&&!confirm('确认仍有权重定向 '+s.host+'？'))return;
     await api('site',Object.assign({},s,{enabled:1-s.enabled,authorized:1}));await catalog()
