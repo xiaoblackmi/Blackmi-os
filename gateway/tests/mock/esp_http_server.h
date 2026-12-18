@@ -12,6 +12,7 @@ typedef struct {
 typedef struct {
     int stack_size,max_open_sockets,lru_purge_enable,recv_wait_timeout,send_wait_timeout;
     int (*open_fn)(httpd_handle_t,int);
+    void (*close_fn)(httpd_handle_t,int);
     int uri_match_fn;
 } httpd_config_t;
 typedef struct { const char *uri; int (*handler)(httpd_req_t *);int method; } httpd_uri_t;

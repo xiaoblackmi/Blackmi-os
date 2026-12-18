@@ -57,6 +57,19 @@ static inline bool link_failed(link_t *l,int64_t now)
     return false;
 }
 
+// A Wi-Fi uplink used as an IPv4 default route needs a usable next hop.
+// This checks DHCP fields, not Internet connectivity or portal authorization.
+static inline bool usable_lease(uint32_t ip,uint32_t mask,uint32_t gw)
+{
+    uint32_t hosts=~mask;
+    if (!mask || (hosts & (hosts+1u)) || ip==gw) return false;
+    if (!(ip>>24) || (ip>>24)==127 || ip>=0xe0000000u ||
+        !(gw>>24) || (gw>>24)==127 || gw>=0xe0000000u) return false;
+    if (hosts>1 && (!(ip&hosts) || (ip&hosts)==hosts)) return false;
+    if (hosts>1 && (ip&mask)==(gw&mask) && (!(gw&hosts) || (gw&hosts)==hosts)) return false;
+    return true;
+}
+
 #define LAN_PRIMARY 0xc0a84d00u
 #define LAN_BACKUP  0xac1d4d00u
 #define LAN_MASK    0xffffff00u

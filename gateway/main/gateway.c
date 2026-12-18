@@ -78,14 +78,17 @@ int gateway_ingress(struct pbuf *p, struct netif *in)
     uint32_t dst=ntohl(ip->dest.addr),src=ntohl(ip->src.addr);
     uint32_t net=atomic_load_explicit(&lan,memory_order_relaxed);
     unsigned port=proto==6 || proto==17 ? (pbuf_get_at(p,h+2)<<8)|pbuf_get_at(p,h+3) : 0;
+    unsigned dhcp_src=proto==17 && (port==67 || port==68) ?
+                      (pbuf_get_at(p,h)<<8)|pbuf_get_at(p,h+1) : 0;
     if ((dst>>24)==127 || (src>>24)==127) goto drop;
     if (in==sta_if) {
         // The normal DHCP client must be able to detect overlapping leases.
-        if ((dst & LAN_MASK)==net && !(proto==17 && port==68)) goto drop;
+        if ((dst & LAN_MASK)==net && !(dhcp_src==67 && port==68)) goto drop;
         if (proto==6 && port==80) goto drop;
         atomic_fetch_add_explicit(&sta_bytes,p->tot_len,memory_order_relaxed);
     } else {
-        bool dhcp=proto==17 && port==67 && (dst==UINT32_MAX || dst==net+1);
+        bool dhcp=dhcp_src==68 && port==67 &&
+                  (dst==UINT32_MAX || dst==net+1 || dst==net+255);
         if (!dhcp && (src<=net+1 || src>=net+255)) goto drop;
         if ((dst & LAN_MASK)!=net && dst!=UINT32_MAX && dst<0xe0000000u &&
             !atomic_load_explicit(&forwarding,memory_order_relaxed)) goto drop;
@@ -284,13 +287,16 @@ bool rotate_key(const char *next)
 
 bool set_profile(profile_t *p, bool hotspot)
 {
-    if (hotspot && !*p->password) {
+    bool retain=hotspot && !*p->password;
+    if (retain) {
         xSemaphoreTake(lock,portMAX_DELAY);
         strcpy(p->password,published->hotspot.password);
         xSemaphoreGive(lock);
     }
     if (!valid_profile(p,hotspot)) return false;
     command_t cmd={.action=hotspot?HOTSPOT:JOIN,.profile=*p};
+    // A previous queued AP change may still be waiting for a scan.
+    if (retain) memset(cmd.profile.password,0,sizeof(cmd.profile.password));
     return !reboot && xQueueSend(commands,&cmd,0)==pdTRUE;
 }
 
@@ -309,6 +315,7 @@ typedef struct {
     int reason;
     uint32_t ip;
     uint8_t bssid[6];
+    char ssid[33];
 } notice_msg_t;
 static uint8_t joined_bssid[6];
 
@@ -330,6 +337,7 @@ static void event(void *ctx, esp_event_base_t base, int32_t id, void *data)
         wifi_event_sta_disconnected_t *e=data;
         n.kind=LEFT;
         n.reason=e->reason;
+        if (e->ssid_len<=32) memcpy(n.ssid,e->ssid,e->ssid_len);
         memcpy(n.bssid,e->bssid,6);
     } else {
         if (id==WIFI_EVENT_SCAN_DONE) scan_done=1;
@@ -485,6 +493,10 @@ static void reconcile_napt(void)
         if (state->napt) invalidate();
         return;
     }
+    // Re-arming after an AP restart can allocate too. Check *both*
+    // enable paths, including the path used to clear an old mapping table.
+    if ((clear_pending || (state->online && !state->napt)) &&
+        heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)<32768) return;
     if (clear_pending) {
         // A re-added lwIP netif may have lost its flag even though the global
         // table is still allocated. Re-arm before disabling in that case.
@@ -492,7 +504,7 @@ static void reconcile_napt(void)
         clear_pending=false;
     }
     if (!state->online || state->napt) return;
-    // SDK uses an assertion on NAPT allocation failure. Defer under pressure.
+    // Another thread can allocate between cleanup and the new enable.
     if (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)<32768) return;
     if (esp_netif_napt_enable(ap)!=ESP_OK) return;
     state->napt=true;
@@ -563,8 +575,14 @@ static bool matching_ap(wifi_ap_record_t *rec)
 
 static bool live_ip(esp_netif_ip_info_t *info)
 {
-    return esp_netif_is_netif_up(sta) && esp_netif_get_ip_info(sta,info)==ESP_OK &&
-        info->ip.addr && info->netmask.addr;
+    if (!esp_netif_is_netif_up(sta) || esp_netif_get_ip_info(sta,info)!=ESP_OK) return false;
+    return usable_lease(ntohl(info->ip.addr),ntohl(info->netmask.addr),ntohl(info->gw.addr));
+}
+
+static bool route_changed(const esp_netif_ip_info_t *info)
+{
+    return active_ip.ip.addr!=info->ip.addr || active_ip.gw.addr!=info->gw.addr ||
+           active_ip.netmask.addr!=info->netmask.addr;
 }
 
 static void consume(const notice_msg_t *n,int64_t now)
@@ -580,6 +598,12 @@ static void consume(const notice_msg_t *n,int64_t now)
         return;
     }
     if (n->kind==LEFT) {
+        // A previous connection's event can enter the SDK loop after we
+        // advanced attempt. Ignore an identifiable mismatch at dispatch.
+        if (n->ssid[0] && strcmp(n->ssid,state->uplink.ssid)) return;
+        static const uint8_t unknown[6]={0};
+        if (link_state.phase!=JOINING && memcmp(n->bssid,unknown,6) &&
+            memcmp(n->bssid,joined_bssid,6)) return;
         if (matching_ap(&rec)) return; // delayed disconnect, driver still associated
         failed(now,n->reason);
         return;
@@ -591,8 +615,7 @@ static void consume(const notice_msg_t *n,int64_t now)
     }
     if (!matching_ap(&rec) || memcmp(rec.bssid,joined_bssid,6) || !live_ip(&info) ||
         !link_address(&link_state,n->generation,n->ip,info.ip.addr)) return;
-    if (state->online && (active_ip.ip.addr!=info.ip.addr ||
-        active_ip.gw.addr!=info.gw.addr || active_ip.netmask.addr!=info.netmask.addr)) offline();
+    if (state->online && route_changed(&info)) offline();
     if (!avoid_conflict(&info)) {
         if (!state->saved && *last_good.ssid) {
             link_state.trial=1;
@@ -658,7 +681,7 @@ static void manage(void)
             esp_netif_ip_info_t info;
             wifi_ap_record_t rec;
             if (state->online && (!matching_ap(&rec) || !live_ip(&info) ||
-                info.ip.addr!=active_ip.ip.addr || memcmp(rec.bssid,joined_bssid,6))) {
+                route_changed(&info) || memcmp(rec.bssid,joined_bssid,6))) {
                 if (++missed>=2) failed(now,-5);
             } else missed=0;
         }
@@ -669,6 +692,8 @@ static void manage(void)
         command_t cmd;
         if (!state->scanning && xQueueReceive(commands,&cmd,0)==pdTRUE) {
             profile_t *p=&cmd.profile;
+            if (cmd.action==HOTSPOT && !*p->password)
+                strcpy(p->password,state->hotspot.password);
             if (cmd.action==SCAN) {
                 scan_done=0;
                 esp_err_t e=esp_wifi_scan_start(NULL,false);

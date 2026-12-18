@@ -83,7 +83,16 @@ int main(void){
     pkt->vhl=0x45;pkt->proto=17;pkt->len=htons(40);
     pkt->dest.addr=UINT32_MAX;
     ((uint8_t *)pkt)[23]=67;
+    assert(gateway_ingress(&p,ap_if)); // arbitrary source port is not DHCP
+    ((uint8_t *)pkt)[21]=68;
     assert(!gateway_ingress(&p,ap_if));
+    pkt->dest.addr=inet_addr("192.168.77.255");
+    assert(!gateway_ingress(&p,ap_if));
+    ((uint8_t *)pkt)[23]=68;
+    assert(gateway_ingress(&p,sta_if));
+    ((uint8_t *)pkt)[21]=67;
+    assert(!gateway_ingress(&p,sta_if)); // DHCP before renumbering
+    ((uint8_t *)pkt)[21]=68;((uint8_t *)pkt)[23]=67;
     pkt->dest.addr=inet_addr("192.0.2.33");
     assert(gateway_ingress(&p,ap_if)); // off-subnet source
     pkt->src.addr=inet_addr("192.168.77.44");

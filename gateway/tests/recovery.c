@@ -67,10 +67,23 @@ static void test_storage(void)
         assert(journal_save(&j,&s,"sta",&i,4));
         assert(journal_load(&j,&s,"sta",&value,4)==PRESENT && value==i);
     }
+    read_error=true;
+    assert(!journal_save(&j,&s,"sta",&b,4) && s.bad);
+    read_error=false;
+    assert(!journal_save(&j,&s,"sta",&a,4));
+    assert(journal_load(&j,&s,"sta",&value,4)==PRESENT && value==b && !s.bad);
     free(j.scratch);
 }
 static void test_link(void)
 {
+    assert(usable_lease(0xc0a84d02,LAN_MASK,0xc0a84d01));
+    assert(!usable_lease(0xc0a84d02,LAN_MASK,0));
+    assert(!usable_lease(0xc0a84d02,LAN_MASK,0xc0a84d02));
+    assert(!usable_lease(0xc0a84d02,0xff00ff00,0xc0a84d01));
+    assert(!usable_lease(0xc0a84d00,LAN_MASK,0xc0a84d01));
+    assert(!usable_lease(0xc0a84dff,LAN_MASK,0xc0a84d01));
+    assert(!usable_lease(0xc0a84d02,LAN_MASK,0xc0a84dff));
+    assert(usable_lease(0x0a000000,0xfffffffe,0x0a000001));
     link_t l={0};
     assert(link_begin(&l,0));
     unsigned old=l.generation;

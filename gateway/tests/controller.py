@@ -59,6 +59,21 @@ static int esp_wifi_sta_get_ap_info(wifi_ap_record_t *rec){
     return associated?ESP_OK:ESP_FAIL;
 }
 '''
+code+=part('typedef enum { SCAN, JOIN, HOTSPOT }','static atomic_uint ap_bytes')
+code+=part('static bool valid_profile(', 'static void initialize_storage(')
+code+=r'''
+#define xSemaphoreTake(a,b) ((void)0)
+#define xSemaphoreGive(a) ((void)0)
+#define pdTRUE 1
+#define xQueueSend(q,p,t) (queued=*(p),pdTRUE)
+static state_t view,*published=&view;
+static command_t queued;
+static bool reboot;
+'''
+code+=part('bool set_profile(', 'bool request_scan(')
+code+='static void dequeue_profile(void){command_t cmd=queued;\n'
+code+=part('            profile_t *p=&cmd.profile;', '            if (cmd.action==SCAN)')
+code+='queued=cmd;}\n'
 code+=part('typedef enum { ASSOCIATION','static void event(')
 code+=part('static void refresh_dns(', 'static void finish_scan(')
 code+=part('static bool clear_pending;', 'static void manage(')
@@ -74,9 +89,23 @@ static void notify(notice_t kind,uint32_t ip){
 static void acquire(const char *ip){
     begin();associated=true;notify(ASSOCIATION,0);
     lease.ip.addr=inet_addr(ip);lease.netmask.addr=htonl(LAN_MASK);
+    lease.gw.addr=htonl((ntohl(lease.ip.addr)&LAN_MASK)+1);
     notify(LEASE,lease.ip.addr);reconcile_napt();
 }
 int main(void){
+    view.hotspot=(profile_t){.ssid="local",.limit=10,.password="test-old"};
+    state->hotspot=view.hotspot;
+    profile_t edit={.ssid="local",.limit=16};
+    assert(!set_profile(&edit,true));
+    edit=(profile_t){.ssid="local",.limit=15};
+    assert(set_profile(&edit,true) && !queued.profile.password[0]);
+    strcpy(state->hotspot.password,"test-new");
+    dequeue_profile();
+    assert(!strcmp(queued.profile.password,"test-new") && queued.profile.limit==15);
+    assert(valid_profile(&view.hotspot,true));
+    edit.limit=0;assert(!set_profile(&edit,true));
+    assert(valid_profile(&(profile_t){.ssid="open"},false));
+    assert(!valid_profile(&(profile_t){.ssid="bad",.password="short"},false));
     profile_t good={.ssid="home"},bad={.ssid="invalid"},empty={0};
     dns=inet_addr("192.0.2.1");
     change_sta(&good,0);
@@ -94,24 +123,45 @@ int main(void){
     change_sta(&bad,9000);
     assert(!forwarding && cleared==2);
     begin();consume(&stale,10000);assert(!state->online);
-    notify(LEFT,0);begin();notify(LEFT,0);
+    notice_msg_t delayed={.kind=LEFT,.generation=attempt,.ssid="home"};
+    consume(&delayed,10001);assert(link_state.phase==JOINING);
+    associated=true;notify(ASSOCIATION,0);associated=false;
+    delayed=(notice_msg_t){.kind=LEFT,.generation=attempt,.bssid={1,2,3,4,5,6}};
+    consume(&delayed,10002);assert(link_state.phase==ADDRESSING);
+    associated=true;lease.gw.addr=0;notify(LEASE,lease.ip.addr);
+    assert(!state->online && !state->saved && writes==1);
+    assert(expired(&link_state,link_state.deadline));
+    failed(link_state.deadline,-2);
+    begin();notify(LEFT,0);
     assert(!strcmp(state->uplink.ssid,"home") && writes==1);
     acquire("192.168.77.33");
     assert(lan==LAN_BACKUP && dhcp_stop==1 && dhcp_start==1 && deauth==1);
     assert(forwarding && !clear_pending);
     ap_up=false;reconcile_napt();
     assert(!forwarding && clear_pending);
+    int before=enabled;
     ap_up=true;largest=1024;reconcile_napt();
-    assert(!forwarding && !clear_pending);
-    largest=65536;reconcile_napt();assert(forwarding);
+    assert(!forwarding && clear_pending && enabled==before);
+    largest=65536;reconcile_napt();assert(forwarding && !clear_pending);
+    lease.gw.addr=inet_addr("192.168.77.2");assert(route_changed(&lease));
+    notify(LEASE,lease.ip.addr);assert(!forwarding && !route_changed(&lease));
+    reconcile_napt();assert(forwarding);
+    for (int i=0;i<1000;i++) {
+        before=cleared;
+        notify(LEASE,lease.ip.addr);reconcile_napt();
+        assert(cleared==before && forwarding);
+        associated=false;notify(LEFT,0);
+        assert(!forwarding && !resolver && !state->online && cleared==before+1);
+        acquire("192.168.77.33");assert(forwarding && resolver==dns && writes==1);
+    }
     write_ok=false;change_sta(&empty,50000);assert(forwarding);
     write_ok=true;change_sta(&empty,51000);
     assert(!forwarding && !last_good.ssid[0]);
-    puts("Controller: live leases, DNS, NAPT, rollback, AP restart and memory pressure passed");
+    puts("Controller: AP limits and queued password, stale notices, invalid leases, 1000 reconnects, NAPT, rollback and memory pressure passed");
 }
 '''
 src=Path('build/host/controller.c')
 src.write_text(code)
 import os
-run(['cc','-Itests/mock','-I'+os.environ['IDF_PATH']+'/components/json/cJSON','-std=gnu11','-Wall','-Werror','-no-pie','-fsanitize=address,undefined',src,'-o',src.with_suffix('')],check=True)
+run(['cc','-Itests/mock','-I'+os.environ['IDF_PATH']+'/components/json/cJSON','-std=gnu11','-Wall','-Werror','-no-pie','-fsanitize=address,undefined',src,'main/policy.c','-o',src.with_suffix('')],check=True)
 run([src.with_suffix('')],check=True)

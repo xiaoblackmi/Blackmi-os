@@ -34,7 +34,7 @@ for image in (app,(d/'bootloader.bin').read_bytes()):
 version=re.search(r'set\(PROJECT_VER "([^"]+)"\)',(root/'CMakeLists.txt').read_text()).group(1)
 assert struct.unpack_from('<I',app,32)[0]==0xabcd5432
 assert app[48:80].rstrip(b'\0')==version.encode() and app[80:112].rstrip(b'\0')==b'blackmi'
-assert page+b'\0' in app
+assert version.encode() in page and page+b'\0' in app
 assert len(page)<=30000 and len(app)<=1500000
 print('Verified ESP32-C5',version,'layout, partition sizes, embedded page and SHA-256')
 print('app',len(app),'page',len(page),'full',len(full))

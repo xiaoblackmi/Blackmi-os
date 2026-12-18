@@ -4,6 +4,7 @@
 #include "lwip/sockets.h"
 #include <string.h>
 #include <stdio.h>
+#include <unistd.h>
 
 extern const char admin_html[] asm("_binary_admin_html_start");
 static const char *field(const cJSON *o,const char *name)
@@ -38,7 +39,7 @@ static esp_err_t refuse(httpd_req_t *r,const char *status)
 
 // All descriptors here belong to lwIP's contiguous socket range. The HTTP
 // server serializes callbacks. Refuse byte-at-a-time streams across recv calls.
-typedef struct { int64_t deadline; bool sending; unsigned peer; } io_t;
+typedef struct { int64_t deadline; bool sending,admitted; unsigned peer; } io_t;
 static io_t windows[CONFIG_LWIP_MAX_SOCKETS];
 static io_t *window(int fd) { return &windows[(unsigned)fd%CONFIG_LWIP_MAX_SOCKETS]; }
 static bool in_budget(io_t *w,bool sending,int64_t now)
@@ -59,7 +60,7 @@ static int transmit(httpd_handle_t hd,int fd,const char *buf,size_t len,int flag
 {
     if (!in_budget(window(fd),true,esp_timer_get_time())) return HTTPD_SOCK_ERR_FAIL;
     int n=send(fd,buf,len,flags);
-    return n>0 ? n : HTTPD_SOCK_ERR_FAIL;
+    return n>0 && in_budget(window(fd),true,esp_timer_get_time()) ? n : HTTPD_SOCK_ERR_FAIL;
 }
 
 typedef struct { uint32_t until; unsigned count; } failures_t;
@@ -88,6 +89,8 @@ static void bad_key(failures_t *f,uint32_t now)
 
 static esp_err_t lan_only(httpd_handle_t server,int fd)
 {
+    io_t *w=window(fd);
+    *w=(io_t){0};
     struct sockaddr_in local,peer;
     socklen_t n=sizeof(local);
     if (getsockname(fd,(struct sockaddr *)&local,&n) ||
@@ -97,9 +100,21 @@ static esp_err_t lan_only(httpd_handle_t server,int fd)
     uint32_t a=ntohl(peer.sin_addr.s_addr);
     uint32_t gateway=ntohl(local.sin_addr.s_addr);
     if (a<=gateway || a>=gateway+254) return ESP_FAIL;
-    *window(fd)=(io_t){.peer=a&255};
-    if (httpd_sess_set_recv_override(server,fd,receive)!=ESP_OK) return ESP_FAIL;
-    return httpd_sess_set_send_override(server,fd,transmit);
+    if (httpd_sess_set_recv_override(server,fd,receive)!=ESP_OK ||
+        httpd_sess_set_send_override(server,fd,transmit)!=ESP_OK) return ESP_FAIL;
+    w->peer=a&255;
+    w->admitted=true;
+    return ESP_OK;
+}
+
+// IDF 5.5.5 calls sess_delete on open_fn rejection, then the accept loop
+// closes new_fd itself. Close here only for successfully admitted sessions.
+static void close_client(httpd_handle_t server,int fd)
+{
+    io_t *w=window(fd);
+    bool admitted=w->admitted;
+    *w=(io_t){0};
+    if (admitted) close(fd);
 }
 
 static bool authorized(httpd_req_t *r)
@@ -372,6 +387,7 @@ void web_start(void)
     cfg.recv_wait_timeout=1;
     cfg.send_wait_timeout=1;
     cfg.open_fn=lan_only;
+    cfg.close_fn=close_client;
     cfg.uri_match_fn=httpd_uri_match_wildcard;
     httpd_handle_t server=NULL;
     ESP_ERROR_CHECK(httpd_start(&server,&cfg));

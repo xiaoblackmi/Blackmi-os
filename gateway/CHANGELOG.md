@@ -1,4 +1,22 @@
-# Blackmi Gateway V1.0.1
+# Blackmi Gateway V1.0.2
+
+基于 [fix/gateway-v1.0.1 的 9b8bddc](https://github.com/xiaoblackmi/Blackmi-os/tree/9b8bddc985cc9521ab577bed0ef166c5252fe931/gateway)，只改 gateway 目录。沿用单 C5、APSTA、NAPT、NVS 和单 HTML。默认接入 10 台，设置上限 15 台，实际并发仍待测。
+
+| 已确认的风险 | 修复与验证 |
+|---|---|
+| 旧断开通知可能在新尝试开始后才送达 | 按 SSID、BSSID 和实时关联交叉核对。模拟异步迟到、异常租约、回退及 1,000 次重连 |
+| 没有可用下一跳的租约可能覆盖旧配置。只改变网关或掩码时巡检会漏判 | 检查地址、掩码和网关，路由变化时清理映射。DHCP 地址例外同时检查两端 UDP 端口 |
+| AP 重启后恢复 NAPT 的清理路径也可能建表 | 对该路径增加与正常启用相同的内存检查，模拟低内存和恢复。DNS 返回时先复核网络再建连接 |
+| 扫描期间连续修改热点，留空口令可能还原旧值 | 实际执行时采用当前口令，回归覆盖默认、最大和越界终端数 |
+| NVS 提交后读回失败，继续保存可能覆盖无法确认的版本 | 暂停同类写入直至重载。不改变记录格式。断电后核对标记和实际记录 |
+| HTTPD 拒绝连接时 SDK 可能关闭同一描述符两次，慢发送超出预算后仍报告成功 | 区分关闭责任，发送后再次检查预算。Linux 回环测试覆盖 700 个连接，模拟计时和 SDK 回调顺序 |
+| 重复点击可能提交两次，部分 WebView 不开新窗口 | 同一操作执行期间抑制重复提交。管理机在当前页打开导航。在 Chromium 80 上以在线、离线状态分别回归 |
+
+[烧录](FLASH.md) · [测试和剩余限制](docs/acceptance.md) · [架构依据](docs/architecture.md)。回退前备份当前板。原 V1.0.1 布局且从 ota_0 启动时，可将基线版本的应用 BIN 写回 0x20000，沿用同格式的配置。若需精确恢复原配置，使用该板升级前的可信备份。
+
+---
+
+## 历史版本 V1.0.1
 
 基线为 [V1.0 的 gateway 目录](https://github.com/xiaoblackmi/Blackmi-os/tree/53c41d33cf1ed5543b3d1953d2b3177a725c95c8/gateway)。范围限单板 ESP32-C5，仍使用 ESP-IDF 5.5.5、APSTA、lwIP NAPT、HTTPD 和 NVS。主系统、分区布局和双 OTA 预留不变。
 

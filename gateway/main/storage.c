@@ -59,7 +59,11 @@ bool journal_save(journal_t *j,slot_t *s,const char *key,const void *src,size_t 
     size_t bytes=sizeof(*r)+size;
     if (!j->write(name,r,bytes)) return false;
     memset(r,0,bytes);
-    if (j->read(name,r,bytes)!=PRESENT || r->seq!=seq || r->crc!=checksum(r,size) ||
+    record_state_t status=j->read(name,r,bytes);
+    // A committed generation may already be durable. Never overwrite an
+    // unreadable slot until boot has re-established which copy is current.
+    if (status==IO_ERROR) s->bad=true;
+    if (status!=PRESENT || r->seq!=seq || r->crc!=checksum(r,size) ||
         memcmp(r->payload,src,size)) return false;
     s->seq=seq;
     return true;

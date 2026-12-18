@@ -28,6 +28,7 @@ static int check(const check_t *job)
     if (getaddrinfo(job->host,NULL,&hints,&answers) || !answers) return -2;
     struct sockaddr_in address=*(struct sockaddr_in *)answers->ai_addr;
     freeaddrinfo(answers);
+    if (!link_ready() || job->generation!=network_generation()) return -6;
     if (!public_address(ntohl(address.sin_addr.s_addr))) return -3;
     address.sin_port=htons(job->port);
     int fd=socket(AF_INET,SOCK_STREAM,0);

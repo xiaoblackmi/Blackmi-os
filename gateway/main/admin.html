@@ -76,12 +76,12 @@ footer{text-align:center;margin:5px 0 20px;color:#717989;font-size:12px}
 <label>路径<input id="path" placeholder="/start" maxlength="128"></label>
 <label><input type="checkbox" id="consent">我拥有该域名或已获明确授权</label></details>
 <div class="row"><p>只支持 HTTP / HTTPS 默认端口。</p><button class="primary">保存</button></div></form>
-<div class="panel" id="catalog"><div class="row"><a href="/" target="_blank" rel="noopener">打开导航页 ↗</a><button class="primary" id="add">＋ 添加网站</button></div>
+<div class="panel" id="catalog"><div class="row"><a href="/">打开导航页 ↗</a><button class="primary" id="add">＋ 添加网站</button></div>
 <p>仅处理已到达本机的授权 HTTP 请求，不能替换第三方页面。最多 16 个入口。检测使用网关的 DNS 和 TCP，实际页面和业务请在终端打开验证。</p>
 <p id="diag"></p><div id="sites"></div></div>
 </section>
 </div>
-<footer>Blackmi Gateway &nbsp; 1.0.1 &nbsp; · &nbsp; ESP32-C5</footer>
+<footer>Blackmi Gateway &nbsp; V1.0.2 &nbsp; · &nbsp; ESP32-C5</footer>
 </main>
 <div id="toast" role="status" hidden></div>
 <script>
@@ -101,7 +101,15 @@ async function api(path,body){
   return await r.json()
  }finally{clearTimeout(t)}
 }
-function guard(fn){return async e=>{if(e)e.preventDefault();try{await fn()}catch(err){toast(err.message||'请求失败')}}}
+function guard(fn){
+ let pending=false;
+ return async e=>{
+  if(e)e.preventDefault();
+  if(pending)return;
+  pending=true;
+  try{await fn()}catch(err){toast(err.message||'请求失败')}finally{pending=false}
+ }
+}
 function el(tag,s){const e=document.createElement(tag);if(s!==undefined)e.textContent=s;return e}
 function btn(s,fn){const b=el('button',s);b.onclick=guard(fn);b.type='button';return b}
 function draw(id,rows){const d=$(id);d.textContent='';rows.forEach(row=>{const a=el('div');a.append(el('dt',row[0]),el('dd',row[1]));d.append(a)})}

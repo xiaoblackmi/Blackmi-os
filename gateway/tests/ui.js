@@ -7,6 +7,7 @@ async function test(){
  const b=await puppeteer.launch({executablePath:process.env.BROWSER,args:['--disable-gpu','--disable-background-networking','--no-sandbox','--host-resolver-rules=MAP * ~NOTFOUND']});
  try {
   const page=await b.newPage();
+  const offline=!!process.env.NO_UPLINK;
   console.log(await b.version());
   page.setDefaultTimeout(6000);
   await page.setRequestInterception(true);
@@ -30,23 +31,31 @@ async function test(){
    await page.waitForSelector('#toast',{hidden:true});
    await page.evaluate(()=>window.scrollTo(0,0));
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name+' overflow');
+   if (offline && name!=='overview')return;
+   if (offline)name='offline';
    await page.screenshot({path:'build/host/'+name+'.png',fullPage:true});
   };
   await page.setViewport({width:834,height:360});
   await page.goto(base+'/admin');await layout('login');
+  assert(await page.$eval('footer',e=>e.textContent.includes('V1.0.2')));
+  assert.equal(await page.$$eval('a[target="_blank"]',a=>a.length),0);
   await type('#key','bad');await click('#login button');await wait('#toast');
   assert(await page.$eval('#app',e=>e.hidden));
   await page.$eval('#key',e=>e.value='');
   await type('#key','0123456789abcdef'.repeat(2));await click('#login button');await wait('#net div');
   await page.waitForSelector('#toast',{hidden:true});await layout('overview');
+  assert.equal(await page.$eval('#health',el=>el.textContent),offline?'上游离线':'已获 IP');
   await click('#tabs button:nth-child(2)');await click('#scan');await wait('#scanlist button');
   await click('#scanlist button');assert.equal(await page.$eval('#ssid',e=>e.value),'Lab');
   await click('#sta .primary');await click('#ap .primary');
   await click('#tabs button:nth-child(3)');await click('#add');
   await type('#name','Demo');await type('#url','https://example.org/');
   await click('summary');await type('#host','go.example.org');await type('#path','/start');
-  await click('#consent');await click('#edit .primary');await wait('.entry');
-  await click('.entry:last-child button:first-child');await page.waitForFunction('document.querySelector("#diag").textContent.includes("DNS")');
+  await click('#consent');
+  await page.$eval('#edit .primary',b=>{b.click();b.click()});
+  await wait('.entry:last-child');
+  await page.waitForFunction('document.querySelectorAll(".entry").length===2');
+  await click('.entry:last-child button:first-child');await page.waitForFunction(msg=>document.querySelector('#diag').textContent.includes(msg),{},offline?'上游未就绪':'DNS');
   await click('.entry:last-child button:nth-child(2)');await type('#name','Test');await click('#consent');await click('#edit .primary');
   await page.waitForFunction('document.querySelector("#sites").textContent.includes("DemoTest")');
   await click('.entry:last-child button:nth-child(3)');await page.waitForFunction('document.querySelector(".entry:last-child b").textContent.includes("停用")');
@@ -91,8 +100,8 @@ async function test(){
    const stale=await fetch('/api/status',{headers:{'X-Admin-Key':'0123456789abcdef'.repeat(2)}});
    return [c.online,stale.status];
   });
-  assert.equal(current,1);assert.equal(old,401);
-  assert.deepEqual(errors,[]);console.log('UI checks passed')
+  assert.equal(current,offline?0:1);assert.equal(old,401);
+  assert.deepEqual(errors,[]);console.log('UI checks passed with '+(offline?'offline':'online')+' uplink fixture')
  }finally{await b.close()}
 }
 test().catch(e=>{console.error(e,errors);process.exitCode=1}).finally(()=>mock.stdin.end());
