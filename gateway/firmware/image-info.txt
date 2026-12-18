@@ -1,13 +1,13 @@
-esptool.py v4.14.0
-File size: 909040 (bytes)
+﻿esptool.py v4.14.0
+File size: 915072 (bytes)
 Image version: 1
 Entry point: 408003a6
 5 segments
 
-Segment 1: len 0x20d6c load 0x420b0020 file_offs 0x00000018 [DROM,IROM]
-Segment 2: len 0x0f284 load 0x40800000 file_offs 0x00020d8c [DRAM,BYTE_ACCESSIBLE,IRAM]
-Segment 3: len 0xa2b1c load 0x42000020 file_offs 0x00030018 [DROM,IROM]
-Segment 4: len 0x06fd0 load 0x4080f284 file_offs 0x000d2b3c [DRAM,BYTE_ACCESSIBLE,IRAM]
-Segment 5: len 0x043ac load 0x40816280 file_offs 0x000d9b14 [DRAM,BYTE_ACCESSIBLE,IRAM]
-Checksum: b8 (valid)
-Validation Hash: 6d588c825cd2696ee19433aa93ca1a41380f42a7eb34303b0b6804194bf9637c (valid)
+Segment 1: len 0x214b4 load 0x420b0020 file_offs 0x00000018 [DROM,IROM]
+Segment 2: len 0x0eb3c load 0x40800000 file_offs 0x000214d4 [DRAM,BYTE_ACCESSIBLE,IRAM]
+Segment 3: len 0xa3b60 load 0x42000020 file_offs 0x00030018 [DROM,IROM]
+Segment 4: len 0x07718 load 0x4080eb3c file_offs 0x000d3b80 [DRAM,BYTE_ACCESSIBLE,IRAM]
+Segment 5: len 0x043ac load 0x40816280 file_offs 0x000db2a0 [DRAM,BYTE_ACCESSIBLE,IRAM]
+Checksum: f5 (valid)
+Validation Hash: ff61acaa54a28d0569c10e16e25df2c12a806c7c0709220d42f2df36d14b70ca (valid)

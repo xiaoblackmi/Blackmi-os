@@ -3,6 +3,9 @@
 char admin_key[33]="0123456789abcdef0123456789abcdef";
 static site_t table[SITE_COUNT];
 site_t *sites=table;
+static entry_t active_entry;
+entry_t *entry=&active_entry;
+atomic_bool entry_active;
 static bool fail;
 static int scans;
 bool json_failed;
@@ -38,6 +41,8 @@ void network_info(cJSON *out){
 int main(void)
 {
     if (getenv("TEST_SESSIONS")) return test_sessions();
+    initial_entry(entry);
+    atomic_store(&entry_active,true);
     if (getenv("FRESH_BOARD")) initial_site(sites);
     io_t budget={0};
     assert(in_budget(&budget,false,100));

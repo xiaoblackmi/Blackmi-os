@@ -13,6 +13,8 @@ PY
 cc -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter -Werror -no-pie -fsanitize=address,undefined -Itests/mock -I"$CJSON" tests/host.c main/policy.c build/host/page.c "$CJSON/cJSON.c" -lm -o build/host/server
 TEST_SESSIONS=1 build/host/server
 python3 tests/routes.py
+cc -std=gnu11 -g -O1 -Wall -Wextra -Werror -no-pie -fsanitize=address,undefined -Imain tests/dns_host.c -o build/host/dns_host
+build/host/dns_host
 python3 tests/ingress.py
 python3 tests/tools.py
 cc -Imain -std=gnu11 -g -O1 -Wall -Wextra -Werror -no-pie -fsanitize=address,undefined tests/recovery.c main/storage.c -o build/host/recovery

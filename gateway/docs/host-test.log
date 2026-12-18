@@ -1,14 +1,9 @@
 Linux sockets: 100 batches of 7, admission, close ownership, timed I/O and FD count passed
-1089 route checks passed
+1116 route checks passed
+DNS local interception, forwarding, retries, bounds and source checks passed
 Ingress, DHCP hooks and diagnostic address boundaries passed
 Synthetic analysis tool checks passed
 Storage, event ordering, timeouts, rollback and subnet selection passed
 LAN conflict: http://172.29.77.1/admin
 Controller: AP limits and queued password, stale notices, invalid leases, 1000 reconnects, NAPT, rollback and memory pressure passed
 Probe: 1000 jobs, simulated queue/task failures and DNS changes, Linux socket cleanup passed
-HeadlessChrome/80.0.3987.0
-Controlled entry -> owner HTTP 302 -> navigation -> SparkLight URL and Example URL passed (offline fixtures)
-UI checks passed with online uplink fixture
-HeadlessChrome/80.0.3987.0
-Controlled entry -> owner HTTP 302 -> navigation -> SparkLight URL and Example URL passed (offline fixtures)
-UI checks passed with offline uplink fixture

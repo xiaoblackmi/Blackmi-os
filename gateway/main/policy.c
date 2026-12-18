@@ -104,3 +104,22 @@ void initial_site(site_t *first)
 {
     *first=(site_t){.name="讯飞星光",.url="https://www.sparklight.cn/",.enabled=1};
 }
+
+bool valid_entry(const entry_t *e)
+{
+    char dest[HOST_SIZE];
+    int port;
+    if (e->enabled>1 || !valid_text(e->url,1,sizeof(e->url)) ||
+        !target_host(e->url,dest,&port) || !strcasecmp(dest,ENTRY_HOST)) return false;
+    return true;
+}
+
+const char *redirect_entry(const entry_t *e, const char *host, const char *path)
+{
+    return e->enabled && !strcasecmp(host,ENTRY_HOST) && !strcmp(path,ENTRY_PATH) ? e->url : NULL;
+}
+
+void initial_entry(entry_t *e)
+{
+    *e=(entry_t){.url="https://www.sparklight.cn/",.enabled=1};
+}

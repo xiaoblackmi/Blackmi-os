@@ -65,6 +65,13 @@ footer{text-align:center;margin:5px 0 20px;color:#717989;font-size:12px}
 <div class="row"><span id="lan"></span><button class="primary">应用更改</button></div>
 </form></div></section>
 <section hidden>
+<form id="fixedentry" class="panel">
+<div class="row"><h2>固定入口</h2><span id="entrystate"></span></div>
+<p>平板的唯一入口 <b>http://www.iflytek.com/</b> 到达本网关后，将直接转到下方目标。仅匹配该域名和根路径；保存即生效，无需重启或重新烧录。</p>
+<label>目标 URL<input id="entryurl" type="url" required placeholder="https://www.sparklight.cn/" maxlength="384"></label>
+<label><input type="checkbox" id="entryon" checked>启用固定入口跳转</label>
+<div class="row"><p>仅支持 HTTP / HTTPS 默认端口。目标不能是固定入口自身。</p><button class="primary">保存入口</button></div>
+</form>
 <form id="edit" class="panel" hidden>
 <div class="row"><h2 id="edittitle">添加网站</h2><button type="button" class="quiet" id="cancel">取消</button></div>
 <label>显示名称<input id="name" required maxlength="48"></label>
@@ -81,7 +88,7 @@ footer{text-align:center;margin:5px 0 20px;color:#717989;font-size:12px}
 <p id="diag"></p><div id="sites"></div></div>
 </section>
 </div>
-<footer>Blackmi Gateway &nbsp; V1.0.2 &nbsp; · &nbsp; ESP32-C5</footer>
+<footer>Blackmi Gateway &nbsp; V1.0.3 &nbsp; · &nbsp; ESP32-C5</footer>
 </main>
 <div id="toast" role="status" hidden></div>
 <script>
@@ -172,6 +179,11 @@ $('rotate').onclick=guard(async()=>{
 });
 $('portal').onclick=()=>{$('url').value=location.origin+'/'};
 $('reboot').onclick=guard(async()=>{if(confirm('确认重启？所有终端将暂时离线。')){await api('reboot',{confirm:1});toast('正在重启…')}});
+$('fixedentry').onsubmit=guard(async()=>{
+ if(!$('entryon').checked&&!confirm('停用后，固定入口将不再跳转。确认停用？'))return;
+ await api('entry',{url:val('entryurl').trim(),enabled:+$('entryon').checked});
+ await catalog();toast('固定入口已保存，立即生效')
+});
 function edit(s){
  editing=s?s.id:16;set('edittitle',s?'编辑网站':'添加网站');
  ['name','url','host','path'].forEach(k=>$(k).value=s?s[k]:'');
@@ -186,6 +198,9 @@ $('edit').onsubmit=guard(async()=>{
  await api('site',s);$('cancel').click();await catalog();toast('网站已保存')
 });
 async function catalog(){
+ const e=(await api('entry')).entry;
+ $('entryurl').value=e.url;$('entryon').checked=!!e.enabled;
+ set('entrystate',e.enabled?'已启用 · 立即生效':'已停用');
  const d=$('sites'),list=(await api('sites')).sites;d.textContent='';
  if(!list.length)d.append(el('p','暂无入口，添加网站后会显示在导航页。'));
  list.forEach(s=>{

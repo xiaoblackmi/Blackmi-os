@@ -1,5 +1,6 @@
 #pragma once
 #include "policy.h"
+#include <stdatomic.h>
 #include "esp_err.h"
 #include "cJSON.h"
 #include "esp_wifi.h"
@@ -10,6 +11,8 @@ typedef struct {
 } profile_t;
 extern char admin_key[33];
 extern site_t *sites;
+extern entry_t *entry;
+extern atomic_bool entry_active;
 bool persist(const char *key, const void *data, size_t size);
 bool set_profile(profile_t *next, bool ap);
 bool request_scan(void);

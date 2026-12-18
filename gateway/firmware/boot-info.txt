@@ -1,4 +1,4 @@
-esptool.py v4.14.0
+﻿esptool.py v4.14.0
 File size: 22048 (bytes)
 Image version: 1
 Entry point: 4084bbaa
@@ -7,5 +7,5 @@ Entry point: 4084bbaa
 Segment 1: len 0x0164c load 0x408556b0 file_offs 0x00000018 [DRAM,BYTE_ACCESSIBLE,IRAM]
 Segment 2: len 0x00dd8 load 0x4084bba0 file_offs 0x0000166c [DRAM,BYTE_ACCESSIBLE,IRAM]
 Segment 3: len 0x031a4 load 0x4084e5a0 file_offs 0x0000244c [DRAM,BYTE_ACCESSIBLE,IRAM]
-Checksum: 4b (valid)
-Validation Hash: 4761064fa7d91d0cc03fe301cff34b6e5f55e562b0d801f36d1a3d1f16ca03e2 (valid)
+Checksum: 14 (valid)
+Validation Hash: bbc5dbde440795d3d6dd26551325a851acbc0a2fa6fbd61af6338b94202ea5d6 (valid)

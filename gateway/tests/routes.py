@@ -15,8 +15,8 @@ def put(code=200,fail=0,**kwargs):
     data=dict(id=16,name='入口 <img>',url='https://example.org/a?b=1&c=2',host='go.example.org',path='/start',enabled=1,authorized=1)
     data.update(kwargs)
     req('/api/site',code,data,fail=fail)
-for x in ('status','sites','site','delete','scan','sta','ap','check','reboot'):
-    req('/api/'+x,401,None if x in ('status','sites') else {},key='')
+for x in ('status','sites','entry','site','delete','scan','sta','ap','check','reboot'):
+    req('/api/'+x,401,None if x in ('status','sites','entry') else {},key='')
 req('/api/status',401,key='x'*32)
 req('/api/status',404,host='not-local.example')
 req('/api/site',400,'{"a":'+'['*1000+'}')
@@ -24,6 +24,41 @@ req('/api/site',400,'x'*1600)
 req('/api/site',400,'{}xxx')
 req('/api/site',400,r'{"name":"a\u0000b"}')
 assert token not in req('/admin')['body'] and token not in req('/api/status')['body']
+# The fixed tablet entry is independent of the editable site catalogue.
+default_entry=json.loads(req('/api/entry')['body'])
+assert default_entry=={'entry':{'url':'https://www.sparklight.cn/','enabled':1,
+                                'host':'www.iflytek.com','path':'/'}},default_entry
+assert json.loads(req('/api/status')['body'])['entry']==default_entry['entry']
+assert json.loads(req('/api/sites')['body'])['entry']==default_entry['entry']
+def fixed(path='/',code=302,host='www.iflytek.com',location='https://www.sparklight.cn/'):
+    r=req(path,code,host=host)
+    if code==302:
+        assert r['Location']==location,r
+        assert r['Cache-Control']=='no-store',r
+    return r
+fixed()
+fixed(host='WWW.IFLYTEK.COM:80')
+for bad in ('/x','/admin','/?x=1','/start'):
+    fixed(bad,404)
+req('/api/status',404,host='www.iflytek.com')
+for bad in ({'url':'javascript:void(0)','enabled':1},
+            {'url':'https://www.iflytek.com/','enabled':1},
+            {'url':'https://WWW.IFLYTEK.COM:443/','enabled':1},
+            {'url':'https://example.org/\r\nX: y','enabled':1},
+            {'url':'https://example.org/','enabled':2},
+            {'enabled':1},
+            {'url':'https://example.org/'}):
+    req('/api/entry',400,bad)
+new_entry='https://example.org/starlight?from=gateway&ok=1'
+req('/api/entry',200,{'url':new_entry,'enabled':1})
+fixed(location=new_entry)
+req('/api/entry',200,{'url':new_entry,'enabled':0})
+fixed(code=404)
+req('/api/entry',200,{'url':default_entry['entry']['url'],'enabled':1})
+fixed()
+req('/api/entry',500,{'url':new_entry,'enabled':1},fail=1)
+fixed()
+assert json.loads(req('/api/entry')['body'])['entry']['url']=='https://www.sparklight.cn/'
 put(400,authorized=0)
 put(400,url='javascript:void(0)')
 put(400,url='https://a.b/\r\nBad: x')
@@ -62,7 +97,7 @@ assert len(json.loads(req('/api/sites')['body'])['sites'])==16
 assert req()['body'].count('<a href=')==16
 req('/api/reboot',400,'{"confirm":1,"confirm":0}')
 req('/api/status',404,host='www.iflytek.com')
-req('/',404,host='www.iflytek.com')
+fixed()
 new='aa55'*8
 req('/api/key',400,{'confirm':1,'newKey':'x'})
 req('/api/key',500,{'confirm':1,'newKey':new},fail=1)

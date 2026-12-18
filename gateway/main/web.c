@@ -189,11 +189,25 @@ static esp_err_t navigation(httpd_req_t *r)
     return httpd_resp_send_chunk(r,NULL,0);
 }
 
-static esp_err_t status_json(httpd_req_t *r,bool list)
+static bool add_entry(cJSON *out)
+{
+    cJSON *e=cJSON_CreateObject();
+    if (!e) return false;
+    cJSON_AddStringToObject(e,"url",entry->url);
+    cJSON_AddNumberToObject(e,"enabled",entry->enabled);
+    cJSON_AddStringToObject(e,"host",ENTRY_HOST);
+    cJSON_AddStringToObject(e,"path",ENTRY_PATH);
+    cJSON_AddItemToObject(out,"entry",e);
+    return true;
+}
+
+static esp_err_t status_json(httpd_req_t *r,bool list,bool entry_only)
 {
     cJSON *out=cJSON_CreateObject();
     if (!out) return refuse(r,"503 Busy");
-    if (list) {
+    if (entry_only) {
+        // The dedicated endpoint returns only the fixed entry configuration.
+    } else if (list) {
         cJSON *a=cJSON_AddArrayToObject(out,"sites");
         for (int i=0;a && i<SITE_COUNT;i++) {
             site_t *s=&sites[i];
@@ -211,6 +225,10 @@ static esp_err_t status_json(httpd_req_t *r,bool list)
         network_info(out);
         cJSON_AddNumberToObject(out,"probe",probe_result());
         cJSON_AddNumberToObject(out,"probeId",probe_id());
+    }
+    if (!add_entry(out)) {
+        cJSON_Delete(out);
+        return refuse(r,"503 Busy");
     }
     char *data=json_failed ? NULL : cJSON_PrintUnformatted(out);
     cJSON_Delete(out);
@@ -278,6 +296,26 @@ static int edit_site(cJSON *o,bool remove)
     return 500;
 }
 
+static int edit_entry(cJSON *o)
+{
+    const char *url=field(o,"url");
+    int enabled=number(o,"enabled",1);
+    if (!url || enabled<0 || !valid_text(url,1,sizeof(entry->url))) return 400;
+    entry_t next={0};
+    next.enabled=(uint8_t)enabled;
+    strcpy(next.url,url);
+    if (!valid_entry(&next)) return 400;
+    entry_t old=*entry;
+    if (!memcmp(&old,&next,sizeof(next))) return 200;
+    *entry=next;
+    if (!persist("entry",entry,sizeof(*entry))) {
+        *entry=old;
+        return 500;
+    }
+    atomic_store(&entry_active,entry->enabled!=0);
+    return 200;
+}
+
 static int command(const char *uri,cJSON *o)
 {
     if (!strcmp(uri,"/api/key")) {
@@ -294,6 +332,7 @@ static int command(const char *uri,cJSON *o)
     if (!strcmp(uri,"/api/scan")) return request_scan() ? 200 : 409;
     if (!strcmp(uri,"/api/site")) return edit_site(o,false);
     if (!strcmp(uri,"/api/delete")) return edit_site(o,true);
+    if (!strcmp(uri,"/api/entry")) return edit_entry(o);
     if (!strcmp(uri,"/api/check")) {
         int id=number(o,"id",SITE_COUNT-1);
         if (id<0 || !*sites[id].name) return 400;
@@ -326,7 +365,8 @@ static esp_err_t handle(httpd_req_t *r)
     char *port=strchr(host,':');
     if (port && !strcmp(port,":80")) *port=0;
     if (strcmp(host,lan_address())) {
-        const char *url=r->method==HTTP_GET ? redirect_for(sites,host,r->uri) : NULL;
+        const char *url=r->method==HTTP_GET ? redirect_entry(entry,host,r->uri) : NULL;
+        if (!url && r->method==HTTP_GET) url=redirect_for(sites,host,r->uri);
         if (!url) return refuse(r,"404 Not Found");
         char local[40];
         if (portal_url(url)) {
@@ -353,8 +393,9 @@ static esp_err_t handle(httpd_req_t *r)
     peer->count=0;
     claim_admin();
     if (r->method==HTTP_GET) {
-        if (!strcmp(r->uri,"/api/status")) return status_json(r,false);
-        if (!strcmp(r->uri,"/api/sites")) return status_json(r,true);
+        if (!strcmp(r->uri,"/api/status")) return status_json(r,false,false);
+        if (!strcmp(r->uri,"/api/sites")) return status_json(r,true,false);
+        if (!strcmp(r->uri,"/api/entry")) return status_json(r,false,true);
         return refuse(r,"404 Not Found");
     }
     cJSON *obj=read_object(r);

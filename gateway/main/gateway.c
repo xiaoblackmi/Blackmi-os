@@ -1,4 +1,5 @@
 #include "gateway.h"
+#include "dns.h"
 #include "ingress.h"
 #include "link.h"
 #include "storage.h"
@@ -33,6 +34,8 @@ static struct netif *ap_if, *sta_if;
 static nvs_handle_t storage;
 char admin_key[33];
 site_t *sites;
+entry_t *entry;
+atomic_bool entry_active;
 static SemaphoreHandle_t lock;
 static QueueHandle_t commands;
 typedef enum { SCAN, JOIN, HOTSPOT } action_t;
@@ -51,13 +54,18 @@ static bool unclaimed;
 const char *lan_address(void) {return lan==LAN_PRIMARY ? LAN_ADDR : "172.29.77.1";}
 bool link_ready(void) {return forwarding;}
 unsigned network_generation(void) {return net_generation;}
+uint32_t dns_gateway_lan(void) {return htonl(atomic_load(&lan)+1u);}
+uint32_t dns_gateway_resolver(void) {return atomic_load(&resolver);}
+bool dns_gateway_forwarding(void) {return atomic_load(&forwarding);}
+bool dns_gateway_intercept(void) {return atomic_load(&entry_active);}
 
-// ESP-IDF 5.5.5 appends options before writing END. No captive portal,
-// extra DHCP options or automatic DNS are enabled in this build.
+// ESP-IDF 5.5.5 appends options before writing END. The AP always advertises
+// the local resolver so the fixed entry and offline navigation do not depend
+// on upstream DHCP DNS. No captive portal or extra DHCP options are enabled.
 void gateway_dns_option(struct netif *in,unsigned kind,unsigned char **end)
 {
-    uint32_t dns=atomic_load(&resolver);
-    if (in!=ap_if || (kind!=2 && kind!=5) || !dns || !forwarding) return;
+    if (in!=ap_if || (kind!=2 && kind!=5)) return;
+    uint32_t dns=dns_gateway_lan();
     unsigned char *d=*end;
     d[0]=6; d[1]=4;
     memcpy(d+2,&dns,4);
@@ -124,7 +132,7 @@ static void note(const char *event, int code)
 }
 
 static journal_t journal;
-static slot_t slots[3];
+static slot_t slots[4];
 static SemaphoreHandle_t storage_lock;
 
 static record_state_t read_record(const char *key,void *data,size_t size)
@@ -144,7 +152,7 @@ static bool write_record(const char *key,const void *data,size_t size)
 }
 static slot_t *slot(const char *key)
 {
-    return &slots[!strcmp(key,"ap")?0:!strcmp(key,"sta")?1:2];
+    return &slots[!strcmp(key,"ap")?0:!strcmp(key,"sta")?1:!strcmp(key,"entry")?3:2];
 }
 
 bool persist(const char *key,const void *data,size_t size)
@@ -212,6 +220,8 @@ static void initialize_storage(void)
     ESP_ERROR_CHECK(journal.scratch ? ESP_OK : ESP_ERR_NO_MEM);
     sites=heap_caps_calloc(SITE_COUNT,sizeof(*sites),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
     ESP_ERROR_CHECK(sites ? ESP_OK : ESP_ERR_NO_MEM);
+    entry=heap_caps_calloc(1,sizeof(*entry),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    ESP_ERROR_CHECK(entry ? ESP_OK : ESP_ERR_NO_MEM);
     bool had_sites=load("sites",sites,SITE_COUNT*sizeof(*sites));
     for (int i=0;i<SITE_COUNT;i++) {
         if (!*sites[i].name || !valid_text(sites[i].host,0,HOST_SIZE) ||
@@ -222,6 +232,12 @@ static void initialize_storage(void)
         if (slot("sites")->degraded) sites[i].enabled=0;
         if (*sites[i].name && !valid_site(&sites[i],sites,i)) memset(&sites[i],0,sizeof(site_t));
     }
+    (void)load("entry",entry,sizeof(*entry));
+    if (!valid_entry(entry)) {
+        initial_entry(entry);
+        if (!store_error && !persist("entry",entry,sizeof(*entry))) note("initial entry not saved",0);
+    }
+    atomic_store(&entry_active,entry->enabled!=0);
     bool has_ap=load("ap",&state->hotspot,sizeof(profile_t)) && valid_profile(&state->hotspot,true);
     record_state_t key_state=read_record("key",admin_key,sizeof(admin_key));
     bool has_key=key_state==PRESENT && valid_text(admin_key,32,sizeof(admin_key)) &&
@@ -802,6 +818,7 @@ void app_main(void)
     initialize_storage();
     note("reset reason",esp_reset_reason());
     start_radio();
+    if (!dns_start()) note("DNS service unavailable",0);
     *published=*state;
     cJSON_Hooks hooks={.malloc_fn=json_alloc,.free_fn=free};
     cJSON_InitHooks(&hooks);

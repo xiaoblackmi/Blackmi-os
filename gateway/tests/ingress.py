@@ -21,6 +21,7 @@ struct netif *ap_if=&local,*sta_if=&uplink;
 static atomic_bool forwarding;
 #include "../../main/link.h"
 static atomic_uint sta_bytes,ap_bytes,dropped,resolver,lan=LAN_PRIMARY;
+static uint32_t dns_gateway_lan(void){return htonl(atomic_load(&lan)+1u);}
 struct pbuf {unsigned len,tot_len; void *payload;};
 struct ip_hdr {uint8_t vhl,tos; uint16_t len,id,offset; uint8_t ttl,proto; uint16_t sum; struct {uint32_t addr;} src;struct {uint32_t addr;} dest;};
 #define IP_HLEN 20
@@ -66,18 +67,24 @@ int main(void){
         assert(run(sta_if,"192.0.2.2",80,len,ihl));
     uint8_t b[8]={0};
     uint8_t *d=b;
-    gateway_dns_option(ap_if,2,&d);assert(d==b);
-    resolver=inet_addr("192.0.2.2");
+    // The AP always advertises the gateway itself, even while upstream is offline.
+    gateway_dns_option(ap_if,2,&d);
+    uint8_t option[]={6,4,192,168,77,1};
+    assert(d==b+6 && !memcmp(b,option,6));
+    d=b;
     gateway_dns_option(sta_if,5,&d);assert(d==b);
     gateway_dns_option(ap_if,6,&d);assert(d==b);
+    memset(b,0,8);d=b;
     gateway_dns_option(ap_if,5,&d);
-    uint8_t option[]={6,4,192,0,2,2};
     assert(d==b+6 && !memcmp(b,option,6));
-    forwarding=false;d=b;
-    gateway_dns_option(ap_if,2,&d);assert(d==b);
+    forwarding=false;resolver=inet_addr("192.0.2.2");d=b;
+    gateway_dns_option(ap_if,2,&d);
+    assert(d==b+6 && !memcmp(b,option,6));
     forwarding=true;
     resolver=inet_addr("192.0.2.3");
-    gateway_dns_option(ap_if,2,&d);assert(d==b+6 && b[5]==3);
+    memset(b,0,8);d=b;
+    gateway_dns_option(ap_if,2,&d);
+    assert(d==b+6 && !memcmp(b,option,6)); // upstream DNS must not replace option 6
     struct ip_hdr pkt[3]={0};
     struct pbuf p={40,40,pkt};
     pkt->vhl=0x45;pkt->proto=17;pkt->len=htons(40);
@@ -104,6 +111,10 @@ int main(void){
     pkt->proto=6;pkt->len=htons(39);
     assert(gateway_ingress(&p,ap_if)); // clipped transport header
     lan=LAN_BACKUP;
+    d=b;gateway_dns_option(ap_if,2,&d);
+    uint8_t backup[]={6,4,172,29,77,1};
+    assert(d==b+6 && !memcmp(b,backup,6));
+    d=b;gateway_dns_option(sta_if,2,&d);assert(d==b);
     assert(run(sta_if,"172.29.77.1",443,40,5));
     const char *blocked[]={"0.1.2.3","10.0.0.8","100.64.0.0","100.127.255.255","127.0.0.1",
         "169.254.2.1","172.31.0.1","192.168.77.1","192.0.2.1","198.18.0.0","198.19.255.255",
