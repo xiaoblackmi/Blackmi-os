@@ -52,6 +52,8 @@
       return parts;
     }
     async function start(id){
+      if(role)return;
+      if(id&&(await local('status')).role)throw Error('请先退出当前连接');
       name=nick.value.trim()||'玩家';
       room=id||hex(6);seq='';since=0;
       if(!id)await local('create');
@@ -81,13 +83,19 @@
       if(role==='guest'&&status.ready){
         established=true;info.textContent='已连接 · '+status.count+' 人';return;
       }
-      if(role==='guest'&&(established||Date.now()-since>90000)){
+      if(role==='guest'&&established&&!status.role&&status.state!=='disconnected'){
+        await stop();return;
+      }
+      if(role==='guest'&&(established||Date.now()-since>(seq?30000:120000))){
         established=false;
         if(++retries>2){await stop();throw Error('DataChannel 连接失败')}
         try{await send('leave')}catch(e){}
-        await local('leave');await start(room);return;
+        await local('leave');role='';await start(room);return;
       }
       if(role==='host'&&status.role!=='host'){await stop();return}
+      // Host has already taken the answer. Await the original DataChannel
+      // handshake locally rather than polling a reclaimed transaction.
+      if(role==='guest'&&seq)return;
       const [op,id,code]=await send('poll');
       if(role==='host'){
         info.textContent='房间 '+room.slice(-5)+' · '+status.count+' 人';
@@ -105,14 +113,15 @@
           await send('done');seq='';
         }
       }else if(op==='offer'){
-        seq=id;
+        since=Date.now();
         const answer=await local('answer',code);
-        await send('answer',answer.code);
+        seq=id;await send('answer',answer.code);
         info.textContent='等待 DataChannel';
       }
     }
+    let deferred=null;
     async function task(fn){
-      if(processing){if(fn!==poll)setTimeout(()=>task(fn),100);return;}
+      if(processing){if(fn!==poll)deferred=fn;return;}
       clearTimeout(timer);processing=true;
       try{await fn();failed=0}
       catch(e){
@@ -120,7 +129,8 @@
         if(++failed>3&&role){await stop();info.textContent=e.message+' · 可重新加入'}
       }finally{
         processing=false;create.hidden=!!role;leave.hidden=!role;
-        if(role||!panel.hidden)timer=setTimeout(()=>task(poll),failed?Math.min(8000,1000*failed):!role?3000:established?5000:1000);
+        if(deferred){const next=deferred;deferred=null;task(next)}
+        else if(role||!panel.hidden)timer=setTimeout(()=>task(poll),failed?Math.min(8000,1000*failed):!role?3000:established?5000:1000);
       }
     }
     row.append(el('strong',title));

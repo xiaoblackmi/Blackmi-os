@@ -10,7 +10,7 @@ window.addEventListener('message', async function(e){
     if(m.op==='accept')await room.accept(T.parse(m.code));
     if(m.op==='cancel')room.cancel();
     if(m.op==='leave')room.leave();
-    port.postMessage({code,role:room.role,ready:room.ready(),pending:!!room.pendingInvite,count:room.live.length});
+    port.postMessage({code,state:room.state,role:room.role,ready:room.ready(),pending:!!room.pendingInvite,count:room.live.length});
   }catch(err){port.postMessage({error:err.message})}
   finally{port.close()}
 });
