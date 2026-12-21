@@ -76,3 +76,7 @@
 ## Blackmi Gateway V1.0 · 独立网关候选版
 
 新增 [ESP32-C5 工程](gateway/README.md)、[固件和 SHA-256](gateway/firmware/SHA256SUMS)、[测试报告](gateway/docs/acceptance.md)及完整下载包。应用 900,592 字节，后台 15,103 字节。已通过交叉编译、主机测试和 Chromium 80 模拟交互，硬件与目标平板待验收。保留原客户端和发布指针。
+
+## ESP Workspace 2 兼容候选
+
+从 Archers RC2 生成独立的 Blackmi_ESP_Workspace_2.html。增加聊天与游戏两条局域网配对适配器，保留手工入口。主机联机证据及限制见 workspace/README.md，未升级正式发布版本。

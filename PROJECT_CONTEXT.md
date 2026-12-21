@@ -62,3 +62,5 @@ PR #6 的 RC2 复审基线为 `25a0838a21396f5feaadcd8e815166bc8a3b532c`。新�
 ## 独立硬件项目
 
 [gateway/](gateway/README.md) 是单板 C5 无线网关，使用 ESP-IDF v5.5.5 单独构建。与 Web 客户端及封存的 C5 AI 实验分离。导入前 main 基线为 `a23d272b9fc605749915f0a67bfd609a669aabd5`。回滚此独立提交可移除网关及其文档入口。[测试证据和实机待验项](gateway/docs/acceptance.md)。
+
+ESP Workspace 2 候选分支基于 53c41d3。workspace/build.py 生成独立兼容版，详细边界与验证见 workspace/README.md。该候选未替换历史发布，S3 和 PAD 尚需联调。
